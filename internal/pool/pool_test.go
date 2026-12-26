@@ -38,19 +38,25 @@ func TestRunCoversEveryIndexWithinTheBound(t *testing.T) {
 	}
 }
 
+// Le premier appel attend l'annulation que le second déclenche: les deux
+// travailleurs sont donc occupés, et aucun troisième appel n'est possible.
 func TestRunStopsOnCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	var calls atomic.Int32
-	err := Run(ctx, 1000, 2, func(int) {
-		if calls.Add(1) == 3 {
-			cancel()
+	err := Run(ctx, 1000, 2, func(i int) {
+		calls.Add(1)
+		if i == 0 {
+			<-ctx.Done()
+			return
 		}
+		cancel()
 	})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, attendu context.Canceled", err)
 	}
-	if calls.Load() > 10 {
-		t.Errorf("%d appels après une annulation au troisième", calls.Load())
+	if got := calls.Load(); got != 2 {
+		t.Errorf("%d appels, attendu 2: du travail a été distribué après l'annulation", got)
 	}
 }
 
