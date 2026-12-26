@@ -10,7 +10,7 @@
 - [x] Rapport JSON au schéma commun
 - [x] Codes de sortie exploitables en cron et CI, mode `-brief`
 - [x] Validation terrain sur le lab : red vers dmz, red vers lan
-- [x] Bannière signée et confirmation du mode strict zone par zone
+- [x] Bannière à jeton et confirmation du mode strict zone par zone
 - [x] Ports Active Directory dans le balayage par défaut
 - [x] `warden preflight` et arrêt automatique des écouteurs
 - [x] `warden discover` : services joignables absents de la matrice
@@ -21,6 +21,14 @@
 - [x] Famille explicite par zone, IPv4 par défaut
 - [x] Famille pinnée au dial et à l'écoute, plus de résolution ambiguë
 - [ ] Tester les deux familles d'une même zone en une exécution
+
+## v1.3.0 - fiable et sûr
+
+- [x] Aucun verdict rendu par une mesure interrompue ou entièrement en erreur
+- [x] Ressources bornées, rapports réservés au propriétaire
+- [x] Codes de sortie uniformes, testés de bout en bout
+- [x] Fuzzing des entrées, analyse de sécurité et six plateformes en CI
+- [x] Modèle de menace
 
 ## v2.0.0 - agents par zone
 

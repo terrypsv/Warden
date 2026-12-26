@@ -17,11 +17,11 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/terrypsv/Warden/internal/finding"
 	"github.com/terrypsv/Warden/internal/matrix"
+	"github.com/terrypsv/Warden/internal/pool"
 	"github.com/terrypsv/Warden/internal/probe"
 )
 
@@ -89,6 +89,9 @@ type Runner struct {
 	Prober  probe.Prober
 	Options Options
 	Version string
+	// Failed counts the probes of the last Run that broke. Those ports were
+	// not measured, and must not pass for closed ones.
+	Failed int
 }
 
 // Run probes the sweep against every target zone and returns the services
@@ -113,6 +116,10 @@ func (r *Runner) Run(ctx context.Context) ([]Service, error) {
 	if len(ports) == 0 {
 		ports = DefaultPorts
 	}
+	if total := len(targets) * len(ports); total > pool.MaxChecks {
+		return nil, fmt.Errorf("%d sondes demandees (%d zone(s), %d ports), maximum %d: limiter a une zone avec -to ou reduire -ports",
+			total, len(targets), len(ports), pool.MaxChecks)
+	}
 	declared := r.declaredPorts()
 
 	type job struct {
@@ -132,19 +139,22 @@ func (r *Runner) Run(ctx context.Context) ([]Service, error) {
 	}
 
 	results := make([]probe.Result, len(jobs))
-	sem := make(chan struct{}, parallel)
-	var wg sync.WaitGroup
-	for i := range jobs {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
-			j := jobs[idx]
-			results[idx] = r.Prober.Check(ctx, j.zone.Probe, "tcp", j.port)
-		}(i)
+	err = pool.Run(ctx, len(jobs), parallel, func(i int) {
+		results[i] = r.Prober.Check(ctx, jobs[i].zone.Probe, "tcp", jobs[i].port)
+	})
+	if err != nil {
+		return nil, err
 	}
-	wg.Wait()
+
+	r.Failed = 0
+	for _, res := range results {
+		if res.Outcome == probe.OutcomeError {
+			r.Failed++
+		}
+	}
+	if r.Failed == len(jobs) {
+		return nil, fmt.Errorf("aucune des %d sondes n'a abouti: %s", len(jobs), results[0].Detail)
+	}
 
 	var found []Service
 	for i, j := range jobs {
@@ -365,6 +375,9 @@ func ParsePortSpec(spec string) ([]int, error) {
 		}
 		if start > end {
 			return nil, fmt.Errorf("plage inversee: %d-%d", start, end)
+		}
+		if start < 1 || end > 65535 {
+			return nil, fmt.Errorf("plage hors limites: %d-%d (1 a 65535)", start, end)
 		}
 		for p := start; p <= end; p++ {
 			if err := add(p); err != nil {

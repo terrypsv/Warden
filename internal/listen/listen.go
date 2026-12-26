@@ -1,5 +1,4 @@
-// Copyright (c) 2026 Terry Passave. All rights reserved.
-// Proprietary and confidential. Unauthorized use is prohibited.
+// Copyright (c) 2026 Terry PASSAVE. Tous droits réservés.
 
 // Package listen opens throwaway TCP listeners inside a zone so probes have
 // something deterministic to hit. Without it an unanswered port and a
@@ -10,6 +9,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -20,8 +20,15 @@ import (
 	"github.com/terrypsv/Warden/internal/probe"
 )
 
-// writeTimeout bounds the banner write so a stalled peer cannot pin a goroutine.
-const writeTimeout = 2 * time.Second
+const (
+	// writeTimeout bounds the banner write so a stalled peer cannot hold a port.
+	writeTimeout = 2 * time.Second
+	// acceptPause spaces retries when Accept fails, typically because the
+	// process ran out of file descriptors.
+	acceptPause = 100 * time.Millisecond
+	// MaxPorts caps the listeners of one process, one descriptor each.
+	MaxPorts = 1024
+)
 
 // NewToken returns a random token identifying one listener deployment.
 func NewToken() (string, error) {
@@ -33,10 +40,14 @@ func NewToken() (string, error) {
 }
 
 // Serve binds every requested port on addr and announces itself to every
-// connection with a signed, versioned banner, then closes. The banner is what
-// lets the prober prove a listener was really there instead of trusting the
-// operator's -listener flag. Ports that cannot be bound are reported and
-// skipped rather than aborting the whole run.
+// connection with a versioned banner carrying the token, then closes. The
+// banner is what lets the prober check a listener was really there instead of
+// trusting the operator's -listener flag. It is an identifier, not a
+// signature: see docs/THREAT_MODEL.md for what it does not prove. Ports that
+// cannot be bound are reported and skipped rather than aborting the whole run.
+//
+// Each port handles one connection at a time, on the goroutine that accepts:
+// a flood queues in the kernel instead of growing the process.
 //
 // Serve returns when ctx is done. Callers wanting an unattended run should
 // bound the context: a listener left behind answers later probes and is then
@@ -49,17 +60,12 @@ func Serve(ctx context.Context, addr string, ports []int, token, version string,
 	if len(ports) == 0 {
 		return fmt.Errorf("no ports requested")
 	}
-	if token == "" {
-		return fmt.Errorf("no token provided")
+	if len(ports) > MaxPorts {
+		return fmt.Errorf("%d ports demandes, maximum %d par ecouteur", len(ports), MaxPorts)
 	}
-
-	banner := probe.Banner(token, version)
-
-	var (
-		wg        sync.WaitGroup
-		listeners []net.Listener
-		bound     int
-	)
+	if err := probe.CheckToken(token); err != nil {
+		return err
+	}
 
 	// Binding the family explicitly keeps the logs readable: a listener on
 	// 0.0.0.0 with the generic network reports connections arriving on [::],
@@ -69,6 +75,11 @@ func Serve(ctx context.Context, addr string, ports []int, token, version string,
 		return fmt.Errorf("adresse d'ecoute invalide: %q", addr)
 	}
 
+	banner := probe.Banner(token, version)
+	var (
+		wg        sync.WaitGroup
+		listeners []net.Listener
+	)
 	for _, p := range ports {
 		target := net.JoinHostPort(addr, strconv.Itoa(p))
 		ln, err := net.Listen(network, target)
@@ -76,27 +87,11 @@ func Serve(ctx context.Context, addr string, ports []int, token, version string,
 			logf("port %d indisponible: %v", p, err)
 			continue
 		}
-		bound++
 		listeners = append(listeners, ln)
 		logf("ecoute sur %s", target)
-
-		wg.Add(1)
-		go func(ln net.Listener) {
-			defer wg.Done()
-			for {
-				conn, err := ln.Accept()
-				if err != nil {
-					return
-				}
-				logf("connexion depuis %s vers %s", conn.RemoteAddr(), ln.Addr())
-				_ = conn.SetWriteDeadline(time.Now().Add(writeTimeout))
-				_, _ = io.WriteString(conn, banner)
-				_ = conn.Close()
-			}
-		}(ln)
+		wg.Go(func() { announce(ctx, ln, banner, logf) })
 	}
-
-	if bound == 0 {
+	if len(listeners) == 0 {
 		return fmt.Errorf("aucun port n'a pu etre ouvert")
 	}
 
@@ -105,6 +100,30 @@ func Serve(ctx context.Context, addr string, ports []int, token, version string,
 		_ = ln.Close()
 	}
 	wg.Wait()
-	logf("arret, %d port(s) libere(s)", bound)
+	logf("arret, %d port(s) libere(s)", len(listeners))
 	return nil
+}
+
+func announce(ctx context.Context, ln net.Listener, banner string, logf func(string, ...any)) {
+	for {
+		conn, err := ln.Accept()
+		if errors.Is(err, net.ErrClosed) {
+			return
+		}
+		if err != nil {
+			// Giving up here would leave a port that looks closed, and a
+			// refusal in strict mode reads as proof of filtering.
+			logf("connexion non acceptee sur %s: %v", ln.Addr(), err)
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(acceptPause):
+			}
+			continue
+		}
+		logf("connexion depuis %s vers %s", conn.RemoteAddr(), ln.Addr())
+		_ = conn.SetWriteDeadline(time.Now().Add(writeTimeout))
+		_, _ = io.WriteString(conn, banner)
+		_ = conn.Close()
+	}
 }

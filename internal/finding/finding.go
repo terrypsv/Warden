@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"sort"
 	"time"
 )
@@ -169,14 +170,48 @@ func (r *Report) WriteJSON(w io.Writer) error {
 	return enc.Encode(r)
 }
 
-// WriteFile serialises the report to disk.
+// WriteFile serialises the report to disk, readable by its owner only: it
+// lists exactly the paths an attacker would otherwise have to look for. The
+// file is written aside then renamed, so an interrupted run never leaves a
+// truncated report, and an existing file does not keep its wider rights.
+// Windows has no such mode bits: there the file inherits the rights of its
+// directory.
+//
+// A device or a pipe, such as /dev/stdout, is written in place.
 func (r *Report) WriteFile(path string) error {
-	f, err := os.Create(path)
+	if info, err := os.Stat(path); err == nil && !info.Mode().IsRegular() {
+		f, err := os.OpenFile(path, os.O_WRONLY, 0) // #nosec G304 -- le chemin vient de l'operateur, avec ses propres droits
+		if err != nil {
+			return fmt.Errorf("open report: %w", err)
+		}
+		return r.writeAndClose(f)
+	}
+
+	// Renaming over a symbolic link would replace the link itself.
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		path = resolved
+	}
+	f, err := os.CreateTemp(filepath.Dir(path), ".warden-*.tmp") // cree en 0600
 	if err != nil {
 		return fmt.Errorf("create report: %w", err)
 	}
-	defer f.Close()
+	if err := r.writeAndClose(f); err != nil {
+		_ = os.Remove(f.Name())
+		return err
+	}
+	if err := os.Rename(f.Name(), path); err != nil {
+		_ = os.Remove(f.Name())
+		return fmt.Errorf("replace report: %w", err)
+	}
+	return nil
+}
+
+func (r *Report) writeAndClose(f *os.File) error {
 	if err := r.WriteJSON(f); err != nil {
+		_ = f.Close()
+		return fmt.Errorf("write report: %w", err)
+	}
+	if err := f.Close(); err != nil {
 		return fmt.Errorf("write report: %w", err)
 	}
 	return nil

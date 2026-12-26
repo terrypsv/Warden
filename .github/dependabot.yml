@@ -1,0 +1,12 @@
+# Copyright (c) 2026 Terry PASSAVE. Tous droits réservés.
+# Une dépendance épinglée que personne ne suit finit par devenir une faille.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: monthly

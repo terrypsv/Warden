@@ -11,12 +11,15 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 
 	"github.com/terrypsv/Warden/internal/finding"
 	"github.com/terrypsv/Warden/internal/matrix"
+	"github.com/terrypsv/Warden/internal/pool"
 	"github.com/terrypsv/Warden/internal/probe"
 )
+
+// defaultParallel applies when the caller does not choose.
+const defaultParallel = 16
 
 // Category is the finding category emitted by this package.
 const Category = "network-segmentation"
@@ -99,34 +102,33 @@ func (r *Runner) Preflight(ctx context.Context) ([]ZoneStatus, error) {
 	sort.Strings(order)
 
 	statuses := make([]ZoneStatus, len(order))
-	var wg sync.WaitGroup
-	for i, zone := range order {
-		wg.Add(1)
-		go func(idx int, zone string) {
-			defer wg.Done()
-			st := ZoneStatus{Zone: zone}
-			for _, c := range byZone[zone] {
-				if ctx.Err() != nil {
-					break
-				}
-				st.Tried++
-				res := r.Prober.Check(ctx, c.To.Probe, string(c.Proto), c.Port)
-				if res.ListenerConfirmed {
-					st.Confirmed = true
-					st.Port = c.Port
-					st.Version = res.ListenerVersion
-					break
-				}
+	err = pool.Run(ctx, len(order), defaultParallel, func(i int) {
+		st := ZoneStatus{Zone: order[i]}
+		for _, c := range byZone[order[i]] {
+			if ctx.Err() != nil {
+				break
 			}
-			statuses[idx] = st
-		}(i, zone)
+			st.Tried++
+			res := r.Prober.Check(ctx, c.To.Probe, string(c.Proto), c.Port)
+			if res.ListenerConfirmed {
+				st.Confirmed = true
+				st.Port = c.Port
+				st.Version = res.ListenerVersion
+				break
+			}
+		}
+		statuses[i] = st
+	})
+	if err != nil {
+		return nil, err
 	}
-	wg.Wait()
 	return statuses, nil
 }
 
-// Run probes every case and returns the report. The error return is for
-// setup failures only: a failing check is data, not an error.
+// Run probes every case and returns the report. A failing check is data, not
+// an error. The error return covers setup failures and interruption: a partial
+// measurement yields no report at all, since the missing checks would read as
+// something the network did.
 func (r *Runner) Run(ctx context.Context) (*finding.Report, error) {
 	if r.Matrix == nil {
 		return nil, fmt.Errorf("no matrix loaded")
@@ -151,24 +153,17 @@ func (r *Runner) Run(ctx context.Context) (*finding.Report, error) {
 
 	parallel := r.Options.Parallel
 	if parallel <= 0 {
-		parallel = 16
+		parallel = defaultParallel
 	}
 
 	results := make([]probe.Result, len(cases))
-	sem := make(chan struct{}, parallel)
-	var wg sync.WaitGroup
-
-	for i := range cases {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
-			c := cases[idx]
-			results[idx] = r.Prober.Check(ctx, c.To.Probe, string(c.Proto), c.Port)
-		}(i)
+	err = pool.Run(ctx, len(cases), parallel, func(i int) {
+		c := cases[i]
+		results[i] = r.Prober.Check(ctx, c.To.Probe, string(c.Proto), c.Port)
+	})
+	if err != nil {
+		return nil, err
 	}
-	wg.Wait()
 
 	// A listener proves itself by answering with a valid banner on at least
 	// one port of a zone. Absent that proof, strict does not apply there.
@@ -211,6 +206,24 @@ func (r *Runner) Run(ctx context.Context) (*finding.Report, error) {
 	report.Run.Context["strict_zones"] = strings.Join(sortedTrue(strictZones), ",")
 	report.Finish()
 	return report, nil
+}
+
+// Conclusive reports whether at least one flow could be judged. When every
+// probe broke, the absence of failure says nothing about the network.
+func Conclusive(report *finding.Report) bool {
+	broken := false
+	for _, f := range report.Findings {
+		if f.Target.Type != "flow" {
+			continue
+		}
+		switch f.Status {
+		case finding.StatusPass, finding.StatusFail, finding.StatusReview:
+			return true
+		case finding.StatusError:
+			broken = true
+		}
+	}
+	return !broken
 }
 
 // StrictZones reports which target zones proved a listener during a run.

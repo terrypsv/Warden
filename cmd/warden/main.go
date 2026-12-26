@@ -7,13 +7,17 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
+	"syscall"
 	"text/tabwriter"
 	"time"
 
@@ -22,6 +26,7 @@ import (
 	"github.com/terrypsv/Warden/internal/listen"
 	"github.com/terrypsv/Warden/internal/locality"
 	"github.com/terrypsv/Warden/internal/matrix"
+	"github.com/terrypsv/Warden/internal/pool"
 	"github.com/terrypsv/Warden/internal/probe"
 	"github.com/terrypsv/Warden/internal/verify"
 )
@@ -38,49 +43,123 @@ const (
 	exitUsage        = 1
 	exitRuntime      = 2
 	exitNonCompliant = 3
+	exitInterrupted  = 130
 )
 
+// usageError marks a mistake in the command line, as opposed to a failure of
+// the measurement: the two have distinct exit codes.
+type usageError struct{ error }
+
+func usagef(format string, a ...any) error {
+	return usageError{fmt.Errorf(format, a...)}
+}
+
+// app carries the output streams so every subcommand can be tested whole,
+// exit code included.
+type app struct {
+	out, errOut io.Writer
+}
+
 func main() {
-	if len(os.Args) < 2 {
-		usage()
-		os.Exit(exitUsage)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	// A second Ctrl+C kills the process instead of waiting for the probes.
+	context.AfterFunc(ctx, stop)
+	os.Exit(run(ctx, os.Args[1:], os.Stdout, os.Stderr))
+}
+
+func run(ctx context.Context, args []string, out, errOut io.Writer) int {
+	a := app{out: out, errOut: errOut}
+	if len(args) == 0 {
+		usage(errOut)
+		return exitUsage
 	}
 
 	var err error
 	code := exitOK
+	name, rest := args[0], args[1:]
 
-	switch os.Args[1] {
+	switch name {
 	case "version", "-v", "--version":
-		fmt.Printf("warden %s\n", version)
+		fmt.Fprintf(out, "Warden %s par Terry PASSAVE\n", version)
 	case "validate":
-		err = cmdValidate(os.Args[2:])
+		err = a.validate(rest)
 	case "plan":
-		err = cmdPlan(os.Args[2:])
+		err = a.plan(rest)
 	case "preflight":
-		code, err = cmdPreflight(os.Args[2:])
+		code, err = a.preflight(ctx, rest)
 	case "discover":
-		code, err = cmdDiscover(os.Args[2:])
+		code, err = a.discover(ctx, rest)
 	case "verify":
-		code, err = cmdVerify(os.Args[2:])
+		code, err = a.verify(ctx, rest)
 	case "listen":
-		err = cmdListen(os.Args[2:])
+		err = a.listen(ctx, rest)
 	case "help", "-h", "--help":
-		usage()
+		usage(out)
 	default:
-		fmt.Fprintf(os.Stderr, "sous-commande inconnue: %s\n\n", os.Args[1])
-		usage()
-		os.Exit(exitUsage)
+		fmt.Fprintf(errOut, "sous-commande inconnue: %q\nAide: warden help\n", name)
+		return exitUsage
 	}
 
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "erreur: %v\n", err)
-		os.Exit(exitRuntime)
+	var misuse usageError
+	switch {
+	case err == nil:
+		return code
+	case errors.Is(err, flag.ErrHelp):
+		return exitOK
+	case errors.As(err, &misuse):
+		fmt.Fprintf(errOut, "erreur: %v\nAide: warden %s -h\n", err, name)
+		return exitUsage
+	case errors.Is(err, context.Canceled):
+		fmt.Fprintln(errOut, "mesure interrompue: aucun verdict rendu, aucun rapport ecrit")
+		return exitInterrupted
+	default:
+		fmt.Fprintf(errOut, "erreur: %v\n", err)
+		return exitRuntime
 	}
-	os.Exit(code)
 }
 
-func usage() {
-	fmt.Fprint(os.Stderr, `warden - validation active du cloisonnement reseau
+// parse reads the options of one subcommand. A stray argument is refused:
+// the flag package stops at the first one, so every option after it would be
+// dropped in silence.
+func (a app) parse(fs *flag.FlagSet, args []string) error {
+	fs.SetOutput(io.Discard)
+	err := fs.Parse(args)
+	if errors.Is(err, flag.ErrHelp) {
+		fmt.Fprintf(a.out, "Options de warden %s:\n", fs.Name())
+		fs.SetOutput(a.out)
+		fs.PrintDefaults()
+		return err
+	}
+	if err != nil {
+		return usageError{err}
+	}
+	if fs.NArg() > 0 {
+		return usagef("argument inattendu: %q", fs.Arg(0))
+	}
+	return nil
+}
+
+// checkProbing validates the options shared by the commands that probe.
+func checkProbing(from, token string, timeout time.Duration, parallel int) error {
+	if from == "" {
+		return usagef("-from est obligatoire")
+	}
+	if timeout <= 0 {
+		return usagef("-timeout doit etre positif, %s recu", timeout)
+	}
+	if parallel < 1 || parallel > pool.MaxWorkers {
+		return usagef("-parallel doit etre compris entre 1 et %d, %d recu", pool.MaxWorkers, parallel)
+	}
+	if token != "" {
+		if err := probe.CheckToken(token); err != nil {
+			return usageError{err}
+		}
+	}
+	return nil
+}
+
+func usage(w io.Writer) {
+	fmt.Fprint(w, `warden - validation active du cloisonnement reseau
 
 Usage:
   warden validate  -matrix <fichier>
@@ -112,6 +191,7 @@ Localite:
 
 Codes de sortie:
   0 conforme    1 usage    2 erreur d'execution    3 non-conformites detectees
+  130 mesure interrompue, aucun verdict rendu
 `)
 }
 
@@ -120,25 +200,32 @@ Codes de sortie:
 // mais credible, produit quand la sonde ne traverse pas le pare-feu parce
 // qu'elle part d'une machine qui n'est pas dans la zone declaree, ou qui a une
 // patte dans plusieurs zones a la fois.
-func checkLocality(m *matrix.Matrix, from string, skip bool) (int, error) {
+func (a app) checkLocality(m *matrix.Matrix, from string, skip bool) error {
 	if skip {
-		fmt.Fprintln(os.Stderr, "avertissement: verification de localite desactivee (-no-locality-check)")
-		return exitOK, nil
+		fmt.Fprintln(a.errOut, "avertissement: verification de localite desactivee (-no-locality-check)")
+		return nil
 	}
 	zones := make([]locality.Zone, 0, len(m.Zones))
 	for _, z := range m.Zones {
 		zones = append(zones, locality.Zone{Name: z.Name, CIDR: z.CIDR})
 	}
-	if _, err := locality.Check(from, zones); err != nil {
-		return exitRuntime, err
-	}
-	return exitOK, nil
+	_, err := locality.Check(from, zones)
+	return err
 }
 
-func cmdValidate(args []string) error {
-	fs := flag.NewFlagSet("validate", flag.ExitOnError)
+// localityLabel records in the report whether the placement of the machine
+// was checked, so a forced measurement cannot be read as a regular one.
+func localityLabel(skipped bool) string {
+	if skipped {
+		return "disabled"
+	}
+	return "passed"
+}
+
+func (a app) validate(args []string) error {
+	fs := flag.NewFlagSet("validate", flag.ContinueOnError)
 	path := fs.String("matrix", "configs/matrix.yaml", "chemin de la matrice de flux")
-	if err := fs.Parse(args); err != nil {
+	if err := a.parse(fs, args); err != nil {
 		return err
 	}
 
@@ -146,20 +233,20 @@ func cmdValidate(args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("matrice valide: %d zone(s), %d flux declare(s), defaut %s\n",
+	fmt.Fprintf(a.out, "matrice valide: %d zone(s), %d flux declare(s), defaut %s\n",
 		len(m.Zones), len(m.Flows), m.Default)
 	return nil
 }
 
-func cmdPlan(args []string) error {
-	fs := flag.NewFlagSet("plan", flag.ExitOnError)
+func (a app) plan(args []string) error {
+	fs := flag.NewFlagSet("plan", flag.ContinueOnError)
 	path := fs.String("matrix", "configs/matrix.yaml", "chemin de la matrice de flux")
 	from := fs.String("from", "", "zone depuis laquelle les sondes partent")
-	if err := fs.Parse(args); err != nil {
+	if err := a.parse(fs, args); err != nil {
 		return err
 	}
 	if *from == "" {
-		return fmt.Errorf("-from est obligatoire")
+		return usagef("-from est obligatoire")
 	}
 
 	m, err := matrix.Load(*path)
@@ -171,7 +258,7 @@ func cmdPlan(args []string) error {
 		return err
 	}
 
-	tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+	tw := tabwriter.NewWriter(a.out, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(tw, "FLUX\tCIBLE\tATTENDU\tSOURCE")
 	declared := 0
 	for _, c := range cases {
@@ -185,35 +272,32 @@ func cmdPlan(args []string) error {
 	if err := tw.Flush(); err != nil {
 		return err
 	}
-	fmt.Printf("\n%d controle(s): %d declare(s), %d issu(s) de l'action par defaut\n",
+	fmt.Fprintf(a.out, "\n%d controle(s): %d declare(s), %d issu(s) de l'action par defaut\n",
 		len(cases), declared, len(cases)-declared)
 	return nil
 }
 
-func cmdPreflight(args []string) (int, error) {
-	fs := flag.NewFlagSet("preflight", flag.ExitOnError)
+func (a app) preflight(ctx context.Context, args []string) (int, error) {
+	fs := flag.NewFlagSet("preflight", flag.ContinueOnError)
 	path := fs.String("matrix", "configs/matrix.yaml", "chemin de la matrice de flux")
 	from := fs.String("from", "", "zone depuis laquelle les sondes partent")
 	token := fs.String("token", "", "jeton attendu des ecouteurs")
 	timeout := fs.Duration("timeout", 2*time.Second, "delai par sonde")
 	noLocalityCheck := fs.Bool("no-locality-check", false, "ne pas verifier que la machine est dans la zone source")
-	if err := fs.Parse(args); err != nil {
+	if err := a.parse(fs, args); err != nil {
 		return exitUsage, err
 	}
-	if *from == "" {
-		return exitUsage, fmt.Errorf("-from est obligatoire")
+	if err := checkProbing(*from, *token, *timeout, 1); err != nil {
+		return exitUsage, err
 	}
 
 	m, err := matrix.Load(*path)
 	if err != nil {
 		return exitRuntime, err
 	}
-	if code, err := checkLocality(m, *from, *noLocalityCheck); err != nil {
-		return code, err
+	if err := a.checkLocality(m, *from, *noLocalityCheck); err != nil {
+		return exitRuntime, err
 	}
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer stop()
 
 	runner := &verify.Runner{
 		Matrix:  m,
@@ -227,7 +311,7 @@ func cmdPreflight(args []string) (int, error) {
 		return exitRuntime, err
 	}
 
-	tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+	tw := tabwriter.NewWriter(a.out, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(tw, "ZONE\tECOUTEUR\tPORT\tVERSION\tPORTS TESTES")
 	missing := 0
 	for _, st := range statuses {
@@ -249,25 +333,25 @@ func cmdPreflight(args []string) (int, error) {
 	if err := tw.Flush(); err != nil {
 		return exitRuntime, err
 	}
-	fmt.Println()
+	fmt.Fprintln(a.out)
 
 	for _, st := range statuses {
 		if st.Confirmed && st.Version != "" && st.Version != version {
-			fmt.Printf("attention: zone %s en version %s, sonde en version %s\n", st.Zone, st.Version, version)
+			fmt.Fprintf(a.out, "attention: zone %s en version %s, sonde en version %s\n", st.Zone, st.Version, version)
 		}
 	}
 
 	if missing > 0 {
-		fmt.Printf("%d zone(s) sans ecouteur confirme. Les verdicts y seront blind.\n", missing)
-		fmt.Println("note: une zone entierement bloquee ne peut pas etre confirmee, c'est attendu.")
+		fmt.Fprintf(a.out, "%d zone(s) sans ecouteur confirme. Les verdicts y seront blind.\n", missing)
+		fmt.Fprintln(a.out, "note: une zone entierement bloquee ne peut pas etre confirmee, c'est attendu.")
 		return exitNonCompliant, nil
 	}
-	fmt.Println("toutes les zones cibles sont pretes pour une mesure en mode strict")
+	fmt.Fprintln(a.out, "toutes les zones cibles sont pretes pour une mesure en mode strict")
 	return exitOK, nil
 }
 
-func cmdDiscover(args []string) (int, error) {
-	fs := flag.NewFlagSet("discover", flag.ExitOnError)
+func (a app) discover(ctx context.Context, args []string) (int, error) {
+	fs := flag.NewFlagSet("discover", flag.ContinueOnError)
 	path := fs.String("matrix", "configs/matrix.yaml", "chemin de la matrice de flux")
 	from := fs.String("from", "", "zone depuis laquelle les sondes partent")
 	to := fs.String("to", "", "limiter la decouverte a cette zone cible")
@@ -277,28 +361,25 @@ func cmdDiscover(args []string) (int, error) {
 	parallel := fs.Int("parallel", 64, "nombre de sondes simultanees")
 	token := fs.String("token", "", "jeton des ecouteurs warden, pour ne pas les confondre avec des services")
 	noLocalityCheck := fs.Bool("no-locality-check", false, "ne pas verifier que la machine est dans la zone source")
-	if err := fs.Parse(args); err != nil {
+	if err := a.parse(fs, args); err != nil {
 		return exitUsage, err
 	}
-	if *from == "" {
-		return exitUsage, fmt.Errorf("-from est obligatoire")
+	if err := checkProbing(*from, *token, *timeout, *parallel); err != nil {
+		return exitUsage, err
 	}
 
 	ports, err := discover.ParsePortSpec(*portSpec)
 	if err != nil {
-		return exitUsage, err
+		return exitUsage, usageError{err}
 	}
 
 	m, err := matrix.Load(*path)
 	if err != nil {
 		return exitRuntime, err
 	}
-	if code, err := checkLocality(m, *from, *noLocalityCheck); err != nil {
-		return code, err
+	if err := a.checkLocality(m, *from, *noLocalityCheck); err != nil {
+		return exitRuntime, err
 	}
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer stop()
 
 	runner := &discover.Runner{
 		Matrix:  m,
@@ -317,18 +398,35 @@ func cmdDiscover(args []string) (int, error) {
 		return exitRuntime, err
 	}
 
+	// Written before any display: an empty result is a result, and an older
+	// report left in place would pass for the current one.
+	if *out != "" {
+		report := discover.Report(services, *from, version)
+		report.Run.Context["locality_check"] = localityLabel(*noLocalityCheck)
+		report.Run.Context["probe_errors"] = strconv.Itoa(runner.Failed)
+		if err := report.WriteFile(*out); err != nil {
+			return exitRuntime, err
+		}
+	}
+	if runner.Failed > 0 {
+		fmt.Fprintf(a.errOut, "avertissement: %d sonde(s) en erreur, ces ports n'ont pas ete mesures\n", runner.Failed)
+	}
+
 	swept := len(ports)
 	if swept == 0 {
 		swept = len(discover.DefaultPorts)
 	}
-	fmt.Printf("warden %s - decouverte depuis %s, %d port(s) balaye(s) par zone\n\n", version, *from, swept)
+	fmt.Fprintf(a.out, "warden %s - decouverte depuis %s, %d port(s) balaye(s) par zone\n\n", version, *from, swept)
 
 	if len(services) == 0 {
-		fmt.Println("aucun service joignable")
+		fmt.Fprintln(a.out, "aucun service joignable")
+		if *out != "" {
+			fmt.Fprintf(a.out, "rapport JSON: %s\n", *out)
+		}
 		return exitOK, nil
 	}
 
-	tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+	tw := tabwriter.NewWriter(a.out, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(tw, "ZONE\tPORT\tETAT\tDETAIL")
 	for _, s := range services {
 		state := "non declare"
@@ -350,25 +448,22 @@ func cmdDiscover(args []string) (int, error) {
 	}
 
 	undeclared := discover.Undeclared(services)
-	fmt.Printf("\n%d service(s) joignable(s), dont %d absent(s) de la matrice\n",
+	fmt.Fprintf(a.out, "\n%d service(s) joignable(s), dont %d absent(s) de la matrice\n",
 		len(services), len(undeclared))
 
 	if *out != "" {
-		if err := discover.Report(services, *from, version).WriteFile(*out); err != nil {
-			return exitRuntime, err
-		}
-		fmt.Printf("rapport JSON: %s\n", *out)
+		fmt.Fprintf(a.out, "rapport JSON: %s\n", *out)
 	}
 
 	if fragment := discover.YAMLSuggestion(services, *from); fragment != "" {
-		fmt.Printf("\nA integrer dans la matrice apres relecture:\n\n%s", fragment)
+		fmt.Fprintf(a.out, "\nA integrer dans la matrice apres relecture:\n\n%s", fragment)
 		return exitNonCompliant, nil
 	}
 	return exitOK, nil
 }
 
-func cmdVerify(args []string) (int, error) {
-	fs := flag.NewFlagSet("verify", flag.ExitOnError)
+func (a app) verify(ctx context.Context, args []string) (int, error) {
+	fs := flag.NewFlagSet("verify", flag.ContinueOnError)
 	path := fs.String("matrix", "configs/matrix.yaml", "chemin de la matrice de flux")
 	from := fs.String("from", "", "zone depuis laquelle les sondes partent")
 	out := fs.String("out", "", "ecrire le rapport JSON dans ce fichier")
@@ -378,23 +473,20 @@ func cmdVerify(args []string) (int, error) {
 	token := fs.String("token", "", "jeton attendu des ecouteurs, vide accepte toute banniere warden")
 	brief := fs.Bool("brief", false, "sortie d'une ligne, pour cron et supervision")
 	noLocalityCheck := fs.Bool("no-locality-check", false, "ne pas verifier que la machine est dans la zone source")
-	if err := fs.Parse(args); err != nil {
+	if err := a.parse(fs, args); err != nil {
 		return exitUsage, err
 	}
-	if *from == "" {
-		return exitUsage, fmt.Errorf("-from est obligatoire")
+	if err := checkProbing(*from, *token, *timeout, *parallel); err != nil {
+		return exitUsage, err
 	}
 
 	m, err := matrix.Load(*path)
 	if err != nil {
 		return exitRuntime, err
 	}
-	if code, err := checkLocality(m, *from, *noLocalityCheck); err != nil {
-		return code, err
+	if err := a.checkLocality(m, *from, *noLocalityCheck); err != nil {
+		return exitRuntime, err
 	}
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer stop()
 
 	runner := &verify.Runner{
 		Matrix: m,
@@ -415,6 +507,8 @@ func cmdVerify(args []string) (int, error) {
 		return exitRuntime, err
 	}
 
+	report.Run.Context["locality_check"] = localityLabel(*noLocalityCheck)
+
 	if *out != "" {
 		if err := report.WriteFile(*out); err != nil {
 			return exitRuntime, err
@@ -423,22 +517,25 @@ func cmdVerify(args []string) (int, error) {
 
 	counts := report.Counts()
 	if *brief {
-		fmt.Printf("warden %s zone=%s strict=%s fail=%d review=%d pass=%d skipped=%d error=%d\n",
+		fmt.Fprintf(a.out, "warden %s zone=%s strict=%s fail=%d review=%d pass=%d skipped=%d error=%d\n",
 			version, *from, strings.Join(verify.StrictZones(report), "|"),
 			counts[finding.StatusFail], counts[finding.StatusReview],
 			counts[finding.StatusPass], counts[finding.StatusSkipped],
 			counts[finding.StatusError])
 	} else {
-		printSummary(report, counts, *listener, *out)
+		a.printSummary(report, counts, *listener, *out)
 	}
 
 	if counts[finding.StatusFail] > 0 {
 		return exitNonCompliant, nil
 	}
+	if !verify.Conclusive(report) {
+		return exitRuntime, fmt.Errorf("aucune sonde n'a abouti, la conformite n'a pas pu etre jugee")
+	}
 	return exitOK, nil
 }
 
-func printSummary(report *finding.Report, counts map[finding.Status]int, listenerRequested bool, out string) {
+func (a app) printSummary(report *finding.Report, counts map[finding.Status]int, listenerRequested bool, out string) {
 	strictZones := verify.StrictZones(report)
 
 	mode := "blind"
@@ -450,14 +547,14 @@ func printSummary(report *finding.Report, counts map[finding.Status]int, listene
 		}
 	}
 
-	fmt.Printf("warden %s - run %s - mode %s\n", version, report.Run.ID, mode)
-	fmt.Printf("%d controle(s): %d fail, %d review, %d pass, %d skipped, %d error\n\n",
+	fmt.Fprintf(a.out, "warden %s - run %s - mode %s\n", version, report.Run.ID, mode)
+	fmt.Fprintf(a.out, "%d controle(s): %d fail, %d review, %d pass, %d skipped, %d error\n\n",
 		len(report.Findings),
 		counts[finding.StatusFail], counts[finding.StatusReview],
 		counts[finding.StatusPass], counts[finding.StatusSkipped],
 		counts[finding.StatusError])
 
-	tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+	tw := tabwriter.NewWriter(a.out, 0, 4, 2, ' ', 0)
 	shown := 0
 	for _, f := range report.Findings {
 		if f.Status != finding.StatusFail && f.Status != finding.StatusReview {
@@ -472,19 +569,22 @@ func printSummary(report *finding.Report, counts map[finding.Status]int, listene
 	}
 	if shown > 0 {
 		_ = tw.Flush()
-		fmt.Println()
-	} else {
-		fmt.Println("aucun ecart entre la matrice et le reseau observe")
+		fmt.Fprintln(a.out)
+	} else if verify.Conclusive(report) {
+		fmt.Fprintln(a.out, "aucun ecart entre la matrice et le reseau observe")
+	}
+	if n := counts[finding.StatusError]; n > 0 {
+		fmt.Fprintf(a.out, "attention: %d controle(s) en erreur, non juges\n", n)
 	}
 
 	if listenerRequested && len(strictZones) == 0 {
-		fmt.Println("note: -listener demande mais aucune banniere warden recue. Les verdicts restent blind.")
+		fmt.Fprintln(a.out, "note: -listener demande mais aucune banniere warden recue. Les verdicts restent blind.")
 	}
 	if !listenerRequested && counts[finding.StatusReview] > 0 {
-		fmt.Println("note: mode blind, les RST sont ambigus. Lancer warden listen dans les zones cibles puis relancer avec -listener.")
+		fmt.Fprintln(a.out, "note: mode blind, les RST sont ambigus. Lancer warden listen dans les zones cibles puis relancer avec -listener.")
 	}
 	if out != "" {
-		fmt.Printf("rapport JSON: %s\n", out)
+		fmt.Fprintf(a.out, "rapport JSON: %s\n", out)
 	}
 }
 
@@ -495,19 +595,22 @@ func shortOutcome(s string) string {
 	return s
 }
 
-func cmdListen(args []string) error {
-	fs := flag.NewFlagSet("listen", flag.ExitOnError)
+func (a app) listen(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("listen", flag.ContinueOnError)
 	addr := fs.String("addr", "0.0.0.0", "adresse d'ecoute")
 	raw := fs.String("ports", "", "ports TCP separes par des virgules, vide = ports de balayage par defaut")
 	token := fs.String("token", "", "jeton a annoncer, genere aleatoirement si vide")
 	duration := fs.Duration("duration", 0, "arret automatique apres ce delai, 0 pour rester jusqu'a Ctrl+C")
-	if err := fs.Parse(args); err != nil {
+	if err := a.parse(fs, args); err != nil {
 		return err
 	}
 
+	if *duration < 0 {
+		return usagef("-duration doit etre positif, %s recu", *duration)
+	}
 	ports, err := parsePorts(*raw)
 	if err != nil {
-		return err
+		return usageError{err}
 	}
 
 	value := *token
@@ -516,10 +619,9 @@ func cmdListen(args []string) error {
 		if err != nil {
 			return err
 		}
+	} else if err := probe.CheckToken(value); err != nil {
+		return usageError{err}
 	}
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer stop()
 
 	limit := "aucune, Ctrl+C pour arreter"
 	if *duration > 0 {
@@ -529,12 +631,16 @@ func cmdListen(args []string) error {
 		limit = "arret automatique dans " + duration.String()
 	}
 
-	fmt.Printf("warden %s - ecoute sur %d port(s), %s\n", version, len(ports), limit)
-	fmt.Printf("jeton: %s\n", value)
-	fmt.Printf("cote sonde: warden preflight ... -token %s\n\n", value)
+	fmt.Fprintf(a.out, "warden %s - ecoute sur %d port(s), %s\n", version, len(ports), limit)
+	fmt.Fprintf(a.out, "jeton: %s\n", value)
+	fmt.Fprintf(a.out, "cote sonde: warden preflight ... -token %s\n\n", value)
 
-	return listen.Serve(ctx, *addr, ports, value, version, func(format string, a ...any) {
-		fmt.Printf(time.Now().Format("15:04:05")+" "+format+"\n", a...)
+	// Every port logs from its own goroutine.
+	var mu sync.Mutex
+	return listen.Serve(ctx, *addr, ports, value, version, func(format string, args ...any) {
+		mu.Lock()
+		defer mu.Unlock()
+		fmt.Fprintf(a.out, "%s %s\n", time.Now().Format("15:04:05"), fmt.Sprintf(format, args...))
 	})
 }
 
@@ -564,6 +670,9 @@ func parsePorts(raw string) ([]int, error) {
 	}
 	if len(ports) == 0 {
 		return nil, fmt.Errorf("aucun port valide fourni")
+	}
+	if len(ports) > listen.MaxPorts {
+		return nil, fmt.Errorf("%d ports demandes, maximum %d par ecouteur", len(ports), listen.MaxPorts)
 	}
 	sort.Ints(ports)
 	return ports, nil

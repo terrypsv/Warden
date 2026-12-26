@@ -1,5 +1,7 @@
 BINARY := warden
-VERSION ?= 0.1.0
+# La version vient de l'etiquette posee sur le commit. Hors etiquette, le
+# binaire se declare dev au lieu d'annoncer une version qui n'existe pas.
+VERSION ?= $(or $(patsubst v%,%,$(shell git describe --tags --exact-match --dirty 2>/dev/null)),dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
 
 .PHONY: fmt vet test build check clean
