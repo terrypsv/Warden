@@ -8,16 +8,26 @@ package matrix
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"sort"
+	"strings"
+	"unicode"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/terrypsv/Warden/internal/pool"
 )
 
 // SchemaVersion is the only matrix schema version this build understands.
 const SchemaVersion = 1
+
+// maxFileSize is far above any hand-written matrix. It stops a wrong path,
+// such as a disk image, from being read whole into memory.
+const maxFileSize = 1 << 20
 
 // DefaultSweepPorts is used when the matrix does not define sweep_ports.
 // These are the ports whose exposure across a zone boundary is most likely
@@ -103,9 +113,18 @@ type Matrix struct {
 
 // Load reads, parses and validates a matrix file.
 func Load(path string) (*Matrix, error) {
-	raw, err := os.ReadFile(path)
+	f, err := os.Open(path) // #nosec G304 -- le chemin vient de l'operateur, avec ses propres droits
 	if err != nil {
 		return nil, fmt.Errorf("read matrix: %w", err)
+	}
+	defer func() { _ = f.Close() }()
+
+	raw, err := io.ReadAll(io.LimitReader(f, maxFileSize+1))
+	if err != nil {
+		return nil, fmt.Errorf("read matrix: %w", err)
+	}
+	if len(raw) > maxFileSize {
+		return nil, fmt.Errorf("read matrix: %s exceeds %d bytes", path, maxFileSize)
 	}
 	return Parse(raw)
 }
@@ -117,6 +136,10 @@ func Parse(raw []byte) (*Matrix, error) {
 	dec.KnownFields(true)
 	if err := dec.Decode(&m); err != nil {
 		return nil, fmt.Errorf("parse matrix: %w", err)
+	}
+	// A second document would be ignored in silence, along with its flows.
+	if err := dec.Decode(new(yaml.Node)); !errors.Is(err, io.EOF) {
+		return nil, fmt.Errorf("parse matrix: a single YAML document is expected")
 	}
 	if err := m.Validate(); err != nil {
 		return nil, err
@@ -145,6 +168,9 @@ func (m *Matrix) Validate() error {
 		z := &m.Zones[i]
 		if z.Name == "" {
 			return fmt.Errorf("zone %d: name is empty", i)
+		}
+		if strings.ContainsFunc(z.Name, func(r rune) bool { return !unicode.IsPrint(r) }) {
+			return fmt.Errorf("zone %d: name %q contains a control character", i, z.Name)
 		}
 		if known[z.Name] {
 			return fmt.Errorf("zone %q is declared twice", z.Name)
@@ -272,6 +298,23 @@ func (m *Matrix) Cases(from string) ([]Case, error) {
 		return nil, fmt.Errorf("unknown source zone %q", from)
 	}
 
+	sweep := m.SweepPorts
+	if len(sweep) == 0 {
+		sweep = DefaultSweepPorts
+	}
+	// Counted before expanding: past the ceiling, the expansion itself is
+	// what would exhaust memory.
+	total := (len(m.Zones) - 1) * len(sweep)
+	for _, f := range m.Flows {
+		if f.From == from {
+			total += max(1, len(f.Ports))
+		}
+	}
+	if total > pool.MaxChecks {
+		return nil, fmt.Errorf("%d controles demandes depuis la zone %q, maximum %d: reduire sweep_ports ou decouper la matrice",
+			total, from, pool.MaxChecks)
+	}
+
 	var cases []Case
 	covered := make(map[string]bool)
 
@@ -301,10 +344,6 @@ func (m *Matrix) Cases(from string) ([]Case, error) {
 		}
 	}
 
-	sweep := m.SweepPorts
-	if len(sweep) == 0 {
-		sweep = DefaultSweepPorts
-	}
 	for _, dst := range m.Zones {
 		if dst.Name == from {
 			continue

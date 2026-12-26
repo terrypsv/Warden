@@ -181,12 +181,14 @@ func TestCheckSkipsNonTCP(t *testing.T) {
 	}
 }
 
-func TestCheckCancelledContextIsFiltered(t *testing.T) {
+// Une sonde annulee n'a rien mesure. La classer "filtered" ferait passer un
+// flux interdit pour bloque, donc conforme.
+func TestCheckCancelledContextIsAnError(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	res := TCPProber{Timeout: time.Second}.Check(ctx, "10.255.255.1", "tcp", 445)
-	if res.Outcome != OutcomeFiltered {
-		t.Fatalf("outcome = %q, want filtered", res.Outcome)
+	if res.Outcome != OutcomeError {
+		t.Fatalf("outcome = %q, want error", res.Outcome)
 	}
 }
 

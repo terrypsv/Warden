@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Terry PASSAVE. Tous droits réservés.
 name: ci
 
 on:
@@ -9,50 +10,88 @@ permissions:
   contents: read
 
 jobs:
+  # Un signalement de l'un de ces outils bloque la fusion. Une exception
+  # s'écrit dans le code, à la ligne concernée, avec sa raison
+  # (#nosec pour gosec, //lint:ignore pour staticcheck).
   quality:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          cache: true
 
       - name: gofmt
         run: |
           unformatted="$(gofmt -l .)"
           if [ -n "$unformatted" ]; then
-            echo "fichiers non formates:"
+            echo "fichiers non formatés :"
             echo "$unformatted"
             exit 1
           fi
 
+      - name: modules
+        run: |
+          go mod verify
+          go mod tidy -diff
+
       - name: go vet
         run: go vet ./...
 
-      - name: go test
-        run: go test ./... -count=1
+      # Versions exactes, vérifiées par la base de sommes de contrôle de Go.
+      - name: staticcheck
+        run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
 
-  build:
-    needs: quality
+      - name: gosec
+        run: go run github.com/securego/gosec/v2/cmd/gosec@v2.31.0 -quiet ./...
+
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
+  # Budget court : la CI vérifie que rien n'a régressé, une recherche longue
+  # se lance à la main.
+  fuzz:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        goos: [linux, windows, darwin]
-        goarch: [amd64, arm64]
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          cache: true
 
-      - name: build
+      - name: fuzzing des entrées
+        run: |
+          go test ./internal/matrix   -run '^$' -fuzz '^FuzzParseMatrix$'   -fuzztime 20s
+          go test ./internal/discover -run '^$' -fuzz '^FuzzParsePortSpec$' -fuzztime 20s
+          go test ./internal/probe    -run '^$' -fuzz '^FuzzBanner$'        -fuzztime 20s
+          go test ./cmd/warden        -run '^$' -fuzz '^FuzzParsePorts$'    -fuzztime 20s
+
+  # Les six binaires publiés, compilés comme la publication les compile. Les
+  # tests natifs de ces plateformes sont dans tests.yml.
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: compilation croisée
         env:
-          GOOS: ${{ matrix.goos }}
-          GOARCH: ${{ matrix.goarch }}
           CGO_ENABLED: '0'
-        run: go build -ldflags "-s -w" -o "dist/warden-${{ matrix.goos }}-${{ matrix.goarch }}" ./cmd/warden
+        run: |
+          for target in linux/amd64 linux/arm64 windows/amd64 windows/arm64 darwin/amd64 darwin/arm64; do
+            echo "$target"
+            GOOS="${target%/*}" GOARCH="${target#*/}" go build -trimpath -o /dev/null ./cmd/warden
+          done

@@ -1,0 +1,53 @@
+# Journal des versions
+
+## 1.3.0 - 2026-12-26
+
+Cette version ferme la phase 1 de la feuille de route, un outil fiable et sûr.
+
+### Corrigé
+
+- **Une mesure interrompue ne rend plus de verdict.** Les sondes annulées par
+  Ctrl+C comptaient comme des flux bloqués, donc conformes, avec le code 0.
+  Warden s'arrête maintenant sans verdict ni rapport, avec le code 130. Un
+  rapport 1.2.1 ou antérieur issu d'une mesure interrompue est à refaire.
+- Une mesure dont aucune sonde n'aboutit sort en code 2 au lieu d'être
+  annoncée conforme.
+- `discover -out` écrit toujours son rapport. Quand rien ne répondait, l'ancien
+  fichier restait en place et passait pour le résultat courant.
+- `discover` signale les sondes en erreur au lieu de les compter comme des
+  ports fermés.
+- Un refus de connexion est reconnu quelle que soit la langue du système.
+- Une bannière reçue en plusieurs morceaux est lue en entier.
+- L'écouteur ne perd plus un port après une erreur passagère.
+- Les erreurs d'usage sortent toutes en code 1. Un argument oublié au milieu
+  des options est refusé, il faisait ignorer en silence celles qui suivaient.
+- Le détail des contrôles UDP et ICMP annonce l'agent pour la v2.0.0.
+
+### Sécurité
+
+- Les bannières distantes sont neutralisées avant affichage et avant écriture
+  dans le rapport. Un service hostile pouvait envoyer des séquences de
+  contrôle au terminal de l'opérateur.
+- Le rapport dit si le contrôle de localité a été désactivé.
+- Les rapports sont lisibles par leur seul propriétaire sous Linux et macOS.
+- Le nombre de contrôles, de sondes simultanées, de ports en écoute et la
+  taille de la matrice sont bornés.
+- Une matrice à plusieurs documents YAML est refusée, seul le premier était lu.
+- Le modèle de menace de l'outil est écrit, dans `docs/THREAT_MODEL.md`.
+
+### Changé
+
+- `warden version` affiche « Warden 1.3.0 par Terry PASSAVE ».
+- L'aide demandée s'affiche sur la sortie standard.
+- `-parallel`, `-timeout`, `-duration` et `-token` refusent une valeur
+  invalide au lieu de la remplacer ou de l'ignorer.
+- Passage à Go 1.27.5. macOS 13 devient le minimum.
+
+### Chaîne de construction
+
+- Tests natifs sur les six plateformes publiées, arm64 compris.
+- staticcheck, gosec, govulncheck et fuzzing en CI.
+- Actions épinglées par empreinte de commit, suivies chaque mois.
+- La publication compile avec la version de Go déclarée par le module.
+
+[1.3.0](https://github.com/terrypsv/Warden/compare/v1.2.1...v1.3.0)

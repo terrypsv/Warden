@@ -2,17 +2,19 @@
 // Proprietary and confidential. Unauthorized use is prohibited.
 
 // Package probe performs the network reachability tests. The interface is
-// deliberately narrow so the v0.2 agent transport can replace the local
+// deliberately narrow so the planned agent transport can replace the local
 // dialer without touching the verification logic.
 package probe
 
 import (
+	"bytes"
 	"context"
 	"crypto/subtle"
 	"errors"
 	"net"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -93,7 +95,7 @@ func (p TCPProber) Check(ctx context.Context, host, proto string, port int) Resu
 	if proto != "tcp" {
 		return Result{
 			Outcome: OutcomeSkipped,
-			Detail:  proto + " probing needs a receiving agent, planned for v0.2",
+			Detail:  proto + " non juge: un agent recepteur est necessaire, prevu en v2.0.0",
 		}
 	}
 
@@ -183,37 +185,54 @@ func MatchBanner(banner, expectToken string) bool {
 	return subtle.ConstantTimeCompare([]byte(token), []byte(expectToken)) == 1
 }
 
-// readBanner reads the peer's first line, if it speaks first. Failure to read
-// is not an error: most real services wait for the client.
+// readBanner reads the peer's first line, if it speaks first, with anything a
+// terminal would interpret already neutralised. Failure to read is not an
+// error: most real services wait for the client.
 func readBanner(conn net.Conn, timeout time.Duration) string {
 	if err := conn.SetReadDeadline(time.Now().Add(timeout)); err != nil {
 		return ""
 	}
-	buf := make([]byte, bannerMaxBytes)
-	n, _ := conn.Read(buf)
-	if n <= 0 {
-		return ""
+	// One Read may return half a line: TCP does not preserve write boundaries.
+	buf := make([]byte, 0, bannerMaxBytes)
+	for len(buf) < cap(buf) && !bytes.ContainsAny(buf, "\r\n") {
+		n, err := conn.Read(buf[len(buf):cap(buf)])
+		buf = buf[:len(buf)+n]
+		if err != nil {
+			break
+		}
 	}
-	line := string(buf[:n])
+	line := string(buf)
 	if i := strings.IndexAny(line, "\r\n"); i >= 0 {
 		line = line[:i]
 	}
-	return strings.TrimSpace(line)
+	return Visible(strings.TrimSpace(line))
 }
 
-// Classify maps a dial error onto an outcome. It matches on message text
-// rather than errno constants because those diverge across Linux, Windows
-// and macOS, and this tool has to give the same answer on all three.
+// Classify maps a dial error onto an outcome. The system error code decides
+// when there is one, the message text otherwise.
+//
+// A cancelled probe is an error, never "filtered": nothing was measured, and
+// filtered on a forbidden flow means compliant. Interrupting a run would
+// otherwise report a perfect segmentation.
 func Classify(err error) Outcome {
 	if err == nil {
 		return OutcomeOpen
 	}
-	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+	if errors.Is(err, context.Canceled) {
+		return OutcomeError
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
 		return OutcomeFiltered
 	}
 	var netErr net.Error
 	if errors.As(err, &netErr) && netErr.Timeout() {
 		return OutcomeFiltered
+	}
+	var code syscall.Errno
+	if errors.As(err, &code) {
+		if outcome, known := classifyErrno(code); known {
+			return outcome
+		}
 	}
 
 	msg := strings.ToLower(err.Error())

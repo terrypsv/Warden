@@ -63,7 +63,7 @@ flows:
     action: allow
     comment: administration SSH des cibles
 
-  # Declare mais non teste en v0.1: ICMP et UDP attendent l'agent recepteur.
+  # Declare mais non juge: ICMP et UDP attendent l'agent recepteur, prevu en v2.
   - from: lan
     to: dmz
     proto: icmp

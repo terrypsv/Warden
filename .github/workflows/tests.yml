@@ -1,4 +1,4 @@
-# Les tests tournent sur les trois systemes pour lesquels la publication
+# Les tests tournent sur les six plateformes pour lesquelles la publication
 # produit des binaires.
 #
 # Compiler pour Linux et macOS prouve que le code compile pour Linux et macOS,
@@ -18,6 +18,9 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 # bash sur les trois systemes: les runners Windows en ont un, et une seule
 # ecriture des etapes vaut mieux que trois qui derivent.
 defaults:
@@ -28,32 +31,32 @@ jobs:
   test:
     name: ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     strategy:
       # Sans cela, un echec sur un systeme annule les deux autres, et on perd
       # l'information qui compte: est-ce partout ou seulement la.
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        # Dans l'ordre, amd64 puis arm64 pour chaque systeme.
+        os:
+          - ubuntu-latest
+          - ubuntu-24.04-arm
+          - macos-15-intel
+          - macos-latest
+          - windows-latest
+          - windows-11-arm
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       # La version vient du module, pas d'une constante recopiee dans le
       # workflow. Une CI qui compile avec un Go different de celui declare
       # verifie autre chose que ce qui sera publie.
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          check-latest: true
-
-      - name: format
-        run: |
-          non_formates=$(gofmt -l .)
-          if [ -n "$non_formates" ]; then
-            echo "fichiers non formates:"
-            echo "$non_formates"
-            exit 1
-          fi
 
       - name: vet
         run: go vet ./...
@@ -62,10 +65,10 @@ jobs:
         run: go test ./... -count=1
 
       # Le detecteur de course demande cgo, absent des runners Windows par
-      # defaut. Deux systemes sur trois suffisent: une course n'est pas propre
-      # a une plateforme.
+      # defaut. Les quatre autres suffisent: une course n'est pas propre a une
+      # plateforme.
       - name: tests avec detecteur de course
-        if: matrix.os != 'windows-latest'
+        if: runner.os != 'Windows'
         run: go test ./... -count=1 -race
 
       - name: compilation

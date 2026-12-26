@@ -52,11 +52,29 @@ binaires sont aussi sur la page
 Depuis les sources :
 
 ```bash
-go mod tidy
 go build -o warden ./cmd/warden
 ```
 
 Ou `make check` pour tout enchaîner (fmt, vet, test, build).
+
+## Compatibilité
+
+| Système | Version minimale | Architectures |
+|---------|------------------|---------------|
+| Linux | noyau 3.2 | x86-64, ARM 64 bits |
+| Windows | Windows 10, Windows Server 2016 | x86-64, ARM 64 bits |
+| macOS | 13 Ventura | Intel, Apple Silicon |
+
+Les versions minimales sont celles de Go 1.27, qui compile les binaires. Les
+tests tournent en CI sur ces six combinaisons.
+
+Les binaires ne sont pas signés. Après vérification de la somme de contrôle,
+Windows peut afficher SmartScreen (« Informations complémentaires », puis
+« Exécuter quand même »), et macOS met le fichier en quarantaine :
+
+```bash
+xattr -d com.apple.quarantine warden_*_darwin_*
+```
 
 ## Utilisation
 
@@ -77,11 +95,11 @@ warden verify   -matrix configs/matrix.yaml -from red -out rapport.json
 | `-from <zone>` | plan, preflight, verify, discover | Zone depuis laquelle les sondes partent. Obligatoire. |
 | `-to <zone>` | discover | Limite la découverte à cette zone cible. |
 | `-ports <liste>` | discover, listen | Ports à balayer (`22,8000-8100` pour discover) ou à ouvrir (`22,80,443` pour listen). Vide, la liste par défaut s'applique. |
-| `-out <fichier>` | verify, discover | Écrit le rapport JSON dans ce fichier. |
+| `-out <fichier>` | verify, discover | Écrit le rapport JSON dans ce fichier, lisible par son seul propriétaire sous Linux et macOS. |
 | `-timeout <durée>` | preflight, verify, discover | Délai par sonde, 2s par défaut (1s pour discover). |
-| `-parallel <n>` | verify, discover | Nombre de sondes simultanées, 16 par défaut (64 pour discover). |
+| `-parallel <n>` | verify, discover | Nombre de sondes simultanées, 16 par défaut (64 pour discover), 1024 au plus. |
 | `-listener` | verify | Demande des verdicts stricts, validés zone par zone. |
-| `-token <jeton>` | preflight, verify, discover, listen | Jeton attendu des écouteurs. Pour verify, vide accepte toute bannière Warden. Pour listen, c'est le jeton annoncé, généré au hasard si vide. |
+| `-token <jeton>` | preflight, verify, discover, listen | Jeton attendu des écouteurs. Pour verify, vide accepte toute bannière Warden. Pour listen, c'est le jeton annoncé, généré au hasard si vide. 64 caractères visibles au plus, sans espace. |
 | `-brief` | verify | Sortie d'une ligne, pour cron et supervision. |
 | `-no-locality-check` | preflight, verify, discover | Désactive le contrôle de localité décrit plus bas. |
 | `-addr <adresse>` | listen | Adresse d'écoute, `0.0.0.0` par défaut. |
@@ -117,6 +135,11 @@ précisément ce qu'il faut faire remonter.
 Le fragment YAML proposé est en `action: deny` avec un marqueur à valider :
 l'outil observe la joignabilité, il ne connaît pas l'intention, et proposer
 `allow` reviendrait à blanchir une exposition accidentelle en flux documenté.
+
+Une exécution est limitée à 100 000 contrôles. La plage complète
+`-ports 1-65535` passe donc vers une seule zone, avec `-to`, et elle est
+refusée quand elle vise plusieurs zones. Un balayage se voit dans une détection
+d'intrusion, prévenir avant de le lancer.
 
 ### Contrôle de localité
 
@@ -165,6 +188,7 @@ seule exécution est prévu dans la feuille de route.
 | 1 | erreur d'usage |
 | 2 | erreur d'exécution |
 | 3 | non-conformités détectées |
+| 130 | mesure interrompue, aucun verdict rendu |
 
 Exploitable directement en cron ou en CI avec `-brief`.
 
@@ -218,6 +242,12 @@ Corollaire opérationnel : sur OPNsense, préférez `block` (drop silencieux) à
 `reject` sur les règles inter-zones. C'est meilleur pour la sécurité et ça
 rend les mesures non ambiguës.
 
+## Sécurité de l'outil
+
+`docs/THREAT_MODEL.md` décrit ce qu'un attaquant présent dans une zone peut
+tenter contre Warden, ce qui l'en empêche et les limites assumées. À lire avant
+de laisser un écouteur en place ou de présenter un rapport comme preuve.
+
 ## Format de rapport
 
 Le JSON produit suit le schéma décrit dans `docs/finding-schema.md`, partagé
@@ -249,7 +279,8 @@ internal/verify     orchestration, verdicts, preflight
 internal/discover   services joignables absents de la matrice
 internal/locality   refus de mesurer depuis une machine hors de la zone source
 internal/listen     écouteurs à placer dans les zones cibles
+internal/pool       exécution bornée des sondes, plafonds communs
 internal/finding    schéma de constat commun à la suite
 configs             matrice d'exemple
-docs                schéma de constat, feuille de route
+docs                schéma de constat, modèle de menace, feuille de route
 ```
