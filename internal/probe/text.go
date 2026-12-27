@@ -17,11 +17,11 @@ const MaxTokenLen = 64
 // would be truncated: both leave the zone unconfirmed with no explanation.
 func CheckToken(token string) error {
 	if token == "" || len(token) > MaxTokenLen {
-		return fmt.Errorf("jeton invalide: 1 a %d caracteres attendus, %d recus", MaxTokenLen, len(token))
+		return fmt.Errorf("jeton invalide, 1 à %d caractères attendus, %d reçus", MaxTokenLen, len(token))
 	}
 	for i := range len(token) {
 		if token[i] <= ' ' || token[i] > '~' {
-			return fmt.Errorf("jeton invalide: caracteres ASCII visibles attendus, sans espace")
+			return fmt.Errorf("jeton invalide, caractères ASCII visibles attendus, sans espace")
 		}
 	}
 	return nil

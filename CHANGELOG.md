@@ -1,5 +1,32 @@
 # Journal des versions
 
+## 1.4.0 - 2026-12-27
+
+### Corrigé
+
+- Un écouteur lent à répondre, sur une machine chargée, est confirmé dans la
+  limite de `-timeout`. L'attente était fixée à une demi-seconde, et la zone
+  perdait son mode strict.
+
+### Ajouté
+
+- Nouvel affichage, en registre de poste-frontière. Le verdict vient en
+  premier, puis une frontière par bloc, avec une barrière pleine, rompue ou
+  douteuse entre les deux zones.
+- Couleur sur un terminal, coupée par `NO_COLOR`, `TERM=dumb`, une redirection
+  ou `-color never`.
+- Avancement affiché pendant une mesure de plus d'une seconde, sur un terminal
+  seulement.
+
+### Changé
+
+- Tous les messages sont en français avec leurs accents, erreurs de matrice
+  comprises. Les textes du rapport JSON aussi (titres, remédiations,
+  `expected` et `observed`). Les champs, les identifiants, les statuts et la
+  version du schéma ne changent pas.
+- `warden help` tient sur un écran, les exemples avant les options.
+- `-brief` et les codes de sortie ne changent pas.
+
 ## 1.3.0 - 2026-12-26
 
 Cette version ferme la phase 1 de la feuille de route, un outil fiable et sûr.
@@ -50,4 +77,5 @@ Cette version ferme la phase 1 de la feuille de route, un outil fiable et sûr.
 - Actions épinglées par empreinte de commit, suivies chaque mois.
 - La publication compile avec la version de Go déclarée par le module.
 
+[1.4.0](https://github.com/terrypsv/Warden/compare/v1.3.0...v1.4.0)
 [1.3.0](https://github.com/terrypsv/Warden/compare/v1.2.1...v1.3.0)

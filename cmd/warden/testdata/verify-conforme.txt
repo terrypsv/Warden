@@ -1,0 +1,5 @@
+Aucun écart sur 1 passage depuis usine
+
+usine --|-- bureau   aucun écart sur 1, sans écouteur
+
+Warden dev, mesure 9f2c1a4e7b8d0356 du 2026-11-05 à 14:02

@@ -62,19 +62,19 @@ func (r Result) MultiHomed() bool {
 func Check(sourceZone string, zones []Zone) (Result, error) {
 	addrs, err := LocalAddrs()
 	if err != nil {
-		return Result{}, fmt.Errorf("read local addresses: %w", err)
+		return Result{}, fmt.Errorf("lecture des adresses locales : %w", err)
 	}
 
 	nets := make(map[string]*net.IPNet, len(zones))
 	for _, z := range zones {
 		_, network, err := net.ParseCIDR(z.CIDR)
 		if err != nil {
-			return Result{}, fmt.Errorf("zone %q: invalid cidr %q: %w", z.Name, z.CIDR, err)
+			return Result{}, fmt.Errorf("zone %q, cidr invalide %q : %w", z.Name, z.CIDR, err)
 		}
 		nets[z.Name] = network
 	}
 	if _, ok := nets[sourceZone]; !ok {
-		return Result{}, fmt.Errorf("unknown source zone %q", sourceZone)
+		return Result{}, fmt.Errorf("zone source inconnue, %q", sourceZone)
 	}
 
 	present := map[string]bool{}
@@ -99,17 +99,17 @@ func Check(sourceZone string, zones []Zone) (Result, error) {
 
 	if result.MultiHomed() {
 		return result, fmt.Errorf(
-			"la machine a une adresse dans plusieurs zones de la matrice (%s): "+
+			"la machine a une adresse dans plusieurs zones de la matrice (%s), "+
 				"elle contourne le pare-feu et ses mesures ne veulent rien dire. "+
-				"Lancer warden depuis une machine reellement situee dans la zone %q, "+
+				"Lancer warden depuis une machine réellement située dans la zone %q, "+
 				"ou forcer avec -no-locality-check si le contournement est voulu",
 			strings.Join(result.ZonesPresent, ", "), sourceZone)
 	}
 	if !result.MatchedSource {
 		return result, fmt.Errorf(
-			"aucune adresse locale n'appartient a la zone source %q: "+
-				"la machine n'est pas la ou elle pretend etre, et sonderait un chemin "+
-				"different de celui declare. Lancer warden depuis la zone %q, "+
+			"aucune adresse locale n'appartient à la zone source %q, "+
+				"la machine n'est pas là où elle prétend être, et sonderait un chemin "+
+				"différent de celui déclaré. Lancer warden depuis la zone %q, "+
 				"ou forcer avec -no-locality-check",
 			sourceZone, sourceZone)
 	}

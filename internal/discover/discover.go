@@ -105,7 +105,7 @@ func (r *Runner) Run(ctx context.Context) ([]Service, error) {
 		return nil, fmt.Errorf("no prober configured")
 	}
 	if _, ok := r.Matrix.Zone(r.Options.From); !ok {
-		return nil, fmt.Errorf("unknown source zone %q", r.Options.From)
+		return nil, fmt.Errorf("zone source inconnue, %q", r.Options.From)
 	}
 
 	targets, err := r.targets()
@@ -117,7 +117,7 @@ func (r *Runner) Run(ctx context.Context) ([]Service, error) {
 		ports = DefaultPorts
 	}
 	if total := len(targets) * len(ports); total > pool.MaxChecks {
-		return nil, fmt.Errorf("%d sondes demandees (%d zone(s), %d ports), maximum %d: limiter a une zone avec -to ou reduire -ports",
+		return nil, fmt.Errorf("%d sondes demandées (zones cibles %d, ports %d), maximum %d. Limiter à une zone avec -to ou réduire -ports",
 			total, len(targets), len(ports), pool.MaxChecks)
 	}
 	declared := r.declaredPorts()
@@ -153,7 +153,7 @@ func (r *Runner) Run(ctx context.Context) ([]Service, error) {
 		}
 	}
 	if r.Failed == len(jobs) {
-		return nil, fmt.Errorf("aucune des %d sondes n'a abouti: %s", len(jobs), results[0].Detail)
+		return nil, fmt.Errorf("aucune des %d sondes n'a abouti, %s", len(jobs), results[0].Detail)
 	}
 
 	var found []Service
@@ -202,10 +202,10 @@ func (r *Runner) targets() ([]matrix.Zone, error) {
 	if r.Options.To != "" {
 		z, ok := r.Matrix.Zone(r.Options.To)
 		if !ok {
-			return nil, fmt.Errorf("unknown target zone %q", r.Options.To)
+			return nil, fmt.Errorf("zone cible inconnue, %q", r.Options.To)
 		}
 		if z.Name == r.Options.From {
-			return nil, fmt.Errorf("source and target zone are the same (%q)", z.Name)
+			return nil, fmt.Errorf("la zone source et la zone cible sont la même, %q", z.Name)
 		}
 		return []matrix.Zone{z}, nil
 	}
@@ -217,7 +217,7 @@ func (r *Runner) targets() ([]matrix.Zone, error) {
 		out = append(out, z)
 	}
 	if len(out) == 0 {
-		return nil, fmt.Errorf("no target zone besides %q", r.Options.From)
+		return nil, fmt.Errorf("aucune zone cible en dehors de %q", r.Options.From)
 	}
 	return out, nil
 }
@@ -264,16 +264,16 @@ func Report(services []Service, from, version string) *finding.Report {
 		}
 		report.Add(finding.Finding{
 			ID:          fmt.Sprintf("WRD-DSC-%04d", i+1),
-			Title:       "Service joignable absent de la matrice: " + s.Key(from),
-			Description: "Un service repond sur ce port, mais aucun flux declare ne le mentionne.",
+			Title:       "Service joignable absent de la matrice : " + s.Key(from),
+			Description: "Un service répond sur ce port, mais aucun flux déclaré ne le mentionne.",
 			Category:    Category,
 			Severity:    severity,
 			Status:      finding.StatusReview,
 			Target:      finding.Target{Type: "service", Identifier: s.Key(from)},
-			Expected:    "flux declare dans la matrice",
-			Observed:    "port ouvert, non declare",
-			Remediation: "Declarer ce flux avec l'action qui correspond a l'intention reelle, " +
-				"ou fermer le service s'il n'a pas lieu d'etre joignable depuis cette zone.",
+			Expected:    "flux déclaré dans la matrice",
+			Observed:    "port ouvert, non déclaré",
+			Remediation: "Déclarer ce flux avec l'action qui correspond à l'intention réelle, " +
+				"ou fermer le service s'il n'a pas lieu d'être joignable depuis cette zone.",
 			Declared: false,
 			Evidence: evidence,
 		})
@@ -311,8 +311,8 @@ func YAMLSuggestion(services []Service, from string) string {
 	sort.Strings(order)
 
 	var b strings.Builder
-	b.WriteString("# Fragment genere par warden discover, a relire avant integration.\n")
-	b.WriteString("# L'action deny est un defaut prudent: seul toi sais si ces flux sont legitimes.\n")
+	b.WriteString("# Fragment généré par warden discover, à relire avant intégration.\n")
+	b.WriteString("# L'action deny est un défaut prudent. Vous seul savez si ces flux sont\n# légitimes.\n")
 	for _, zone := range order {
 		ports := byZone[zone]
 		sort.Ints(ports)
@@ -325,7 +325,7 @@ func YAMLSuggestion(services []Service, from string) string {
 		b.WriteString("    proto: tcp\n")
 		fmt.Fprintf(&b, "    ports: [%s]\n", strings.Join(fields, ", "))
 		b.WriteString("    action: deny\n")
-		b.WriteString("    comment: detecte par warden discover, action a valider\n")
+		b.WriteString("    comment: détecté par warden discover, action à valider\n")
 	}
 	return b.String()
 }
@@ -340,7 +340,7 @@ func ParsePortSpec(spec string) ([]int, error) {
 
 	add := func(p int) error {
 		if p < 1 || p > 65535 {
-			return fmt.Errorf("port hors plage: %d", p)
+			return fmt.Errorf("port hors plage, %d", p)
 		}
 		if !seen[p] {
 			seen[p] = true
@@ -367,17 +367,17 @@ func ParsePortSpec(spec string) ([]int, error) {
 		}
 		start, err := strconv.Atoi(strings.TrimSpace(lo))
 		if err != nil {
-			return nil, fmt.Errorf("debut de plage invalide %q", lo)
+			return nil, fmt.Errorf("début de plage invalide %q", lo)
 		}
 		end, err := strconv.Atoi(strings.TrimSpace(hi))
 		if err != nil {
 			return nil, fmt.Errorf("fin de plage invalide %q", hi)
 		}
 		if start > end {
-			return nil, fmt.Errorf("plage inversee: %d-%d", start, end)
+			return nil, fmt.Errorf("plage inversée, %d-%d", start, end)
 		}
 		if start < 1 || end > 65535 {
-			return nil, fmt.Errorf("plage hors limites: %d-%d (1 a 65535)", start, end)
+			return nil, fmt.Errorf("plage hors limites, %d-%d (1 à 65535)", start, end)
 		}
 		for p := start; p <= end; p++ {
 			if err := add(p); err != nil {

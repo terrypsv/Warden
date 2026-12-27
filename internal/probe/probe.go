@@ -30,9 +30,9 @@ const BannerPrefix = "WARDEN/1 "
 // bannerMaxBytes caps how much of the peer's first line we read.
 const bannerMaxBytes = 128
 
-// defaultBannerTimeout bounds the wait for a banner. Real services that never
+// DefaultBannerTimeout bounds the wait for a banner. Real services that never
 // speak first would otherwise stall every probe for the full dial timeout.
-const defaultBannerTimeout = 500 * time.Millisecond
+const DefaultBannerTimeout = 500 * time.Millisecond
 
 // Outcome is what the network actually did.
 type Outcome string
@@ -95,7 +95,7 @@ func (p TCPProber) Check(ctx context.Context, host, proto string, port int) Resu
 	if proto != "tcp" {
 		return Result{
 			Outcome: OutcomeSkipped,
-			Detail:  proto + " non juge: un agent recepteur est necessaire, prevu en v2.0.0",
+			Detail:  proto + " non jugé, un agent récepteur est nécessaire, prévu en v2.0.0",
 		}
 	}
 
@@ -129,7 +129,7 @@ func (p TCPProber) bannerTimeout() time.Duration {
 	if p.BannerTimeout > 0 {
 		return p.BannerTimeout
 	}
-	return defaultBannerTimeout
+	return DefaultBannerTimeout
 }
 
 // NetworkFor pins the address family for a literal target address, so a

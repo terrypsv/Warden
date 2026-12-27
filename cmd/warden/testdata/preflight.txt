@@ -1,0 +1,10 @@
+2 zones prêtes sur 3 pour le mode strict depuis usine
+
+  bureau    écouteur confirmé  tcp/443           version dev
+  invités   sans réponse       14 ports essayés
+  serveurs  écouteur confirmé  tcp/135           version 1.2.1
+
+La sonde est en version dev. Installer la même version des deux côtés.
+
+Une zone sans réponse est mesurée sans preuve d'écouteur. C'est normal
+quand le pare-feu bloque tous ses ports.

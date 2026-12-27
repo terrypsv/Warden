@@ -238,15 +238,15 @@ func StrictZones(report *finding.Report) []string {
 func (r *Runner) unconfirmedListener(seq int, zone string) finding.Finding {
 	return finding.Finding{
 		ID:       fmt.Sprintf("WRD-SEG-%04d", seq),
-		Title:    "Mode strict demande mais aucun ecouteur confirme dans la zone " + zone,
+		Title:    "Mode strict demandé mais aucun écouteur confirmé dans la zone " + zone,
 		Category: Category,
 		Severity: finding.SeverityInfo,
 		Status:   finding.StatusReview,
 		Target:   finding.Target{Type: "zone", Identifier: zone},
-		Expected: "banniere warden sur au moins un port joignable",
-		Observed: "aucune banniere recue",
+		Expected: "bannière Warden sur au moins un port joignable",
+		Observed: "aucune bannière reçue",
 		Remediation: "Lancer warden listen dans cette zone, ou accepter des verdicts blind. " +
-			"Note: si tous les ports de la zone sont correctement bloques, aucune banniere ne peut " +
+			"Note : si tous les ports de la zone sont correctement bloqués, aucune bannière ne peut " +
 			"remonter et la confirmation est impossible par construction.",
 		Declared: false,
 	}
@@ -255,15 +255,15 @@ func (r *Runner) unconfirmedListener(seq int, zone string) finding.Finding {
 func (r *Runner) versionDrift(seq int, zone, observed, expected string) finding.Finding {
 	return finding.Finding{
 		ID:       fmt.Sprintf("WRD-SEG-%04d", seq),
-		Title:    "Ecart de version entre la sonde et l'ecouteur de la zone " + zone,
+		Title:    "Écart de version entre la sonde et l'écouteur de la zone " + zone,
 		Category: Category,
 		Severity: finding.SeverityLow,
 		Status:   finding.StatusReview,
 		Target:   finding.Target{Type: "zone", Identifier: zone},
 		Expected: expected,
 		Observed: observed,
-		Remediation: "Redeployer le meme binaire des deux cotes. Deux versions differentes " +
-			"peuvent interpreter la matrice ou la banniere differemment, ce qui rend la mesure douteuse.",
+		Remediation: "Redéployer le même binaire des deux côtés. Deux versions différentes " +
+			"peuvent interpréter la matrice ou la bannière différemment, ce qui rend la mesure douteuse.",
 		Declared: false,
 	}
 }
@@ -274,7 +274,7 @@ func (r *Runner) finding(seq int, c matrix.Case, res probe.Result, strict bool) 
 	observed := string(res.Outcome)
 	switch {
 	case res.Outcome == probe.OutcomeOpen && res.ListenerConfirmed:
-		observed = "open (ecouteur warden)"
+		observed = "open (écouteur Warden)"
 	case res.Outcome == probe.OutcomeOpen:
 		observed = "open (service tiers)"
 	case res.Detail != "":
@@ -283,7 +283,7 @@ func (r *Runner) finding(seq int, c matrix.Case, res probe.Result, strict bool) 
 
 	description := c.Comment
 	if description == "" && !c.Declared {
-		description = "Flux absent de la matrice, evalue avec l'action par defaut."
+		description = "Flux absent de la matrice, évalué avec l'action par défaut."
 	}
 
 	evidence := []finding.Evidence{{
@@ -318,61 +318,61 @@ func (r *Runner) verdict(c matrix.Case, res probe.Result, strict bool) (finding.
 	switch res.Outcome {
 	case probe.OutcomeSkipped:
 		return finding.StatusSkipped, finding.SeverityInfo,
-			"Controle non execute: " + label, res.Detail
+			"Contrôle non exécuté : " + label, res.Detail
 	case probe.OutcomeError:
 		return finding.StatusError, finding.SeverityInfo,
-			"Sonde en echec: " + label, "Verifier la joignabilite de la sonde distante."
+			"Sonde en échec : " + label, "Vérifier la joignabilité de la sonde distante."
 	}
 
 	if c.Expected == matrix.ActionAllow {
 		switch res.Outcome {
 		case probe.OutcomeOpen:
 			return finding.StatusPass, finding.SeverityInfo,
-				"Flux autorise et joignable: " + label, ""
+				"Flux autorisé et joignable : " + label, ""
 		case probe.OutcomeFiltered:
 			return finding.StatusFail, finding.SeverityMedium,
-				"Flux declare autorise mais bloque: " + label,
-				"Verifier la regle de pare-feu correspondante, ou retirer ce flux de la matrice s'il n'est plus necessaire."
+				"Flux déclaré autorisé mais bloqué : " + label,
+				"Vérifier la règle de pare-feu correspondante, ou retirer ce flux de la matrice s'il n'est plus nécessaire."
 		case probe.OutcomeRefused:
 			if strict {
 				return finding.StatusFail, finding.SeverityMedium,
-					"Flux autorise rejete par le pare-feu: " + label,
-					"Un ecouteur confirme repond dans la zone cible, le RST vient donc du filtrage. Corriger la regle."
+					"Flux autorisé rejeté par le pare-feu : " + label,
+					"Un écouteur confirmé répond dans la zone cible, le RST vient donc du filtrage. Corriger la règle."
 			}
 			return finding.StatusReview, finding.SeverityLow,
-				"Flux autorise, RST recu: " + label,
-				"Sans ecouteur confirme dans la zone cible, un RST peut signifier port ferme. Lancer warden listen puis relancer avec -listener."
+				"Flux autorisé, RST reçu : " + label,
+				"Sans écouteur confirmé dans la zone cible, un RST peut signifier port fermé. Lancer warden listen puis relancer avec -listener."
 		}
 	}
 
 	switch res.Outcome {
 	case probe.OutcomeFiltered:
 		return finding.StatusPass, finding.SeverityInfo,
-			"Flux interdit effectivement bloque: " + label, ""
+			"Flux interdit effectivement bloqué : " + label, ""
 	case probe.OutcomeOpen:
 		severity := finding.SeverityHigh
 		if sensitivePorts[c.Port] {
 			severity = finding.SeverityCritical
 		}
-		title := "Fuite de cloisonnement: " + label
+		title := "Fuite de cloisonnement : " + label
 		if !c.Declared {
-			title = "Flux non declare joignable: " + label
+			title = "Flux non déclaré joignable : " + label
 		}
 		return finding.StatusFail, severity, title,
-			"Ajouter une regle de blocage explicite sur ce flux, ou le declarer dans la matrice s'il est legitime."
+			"Ajouter une règle de blocage explicite sur ce flux, ou le déclarer dans la matrice s'il est légitime."
 	case probe.OutcomeRefused:
 		if strict {
 			return finding.StatusPass, finding.SeverityInfo,
-				"Flux interdit rejete par le pare-feu: " + label,
-				"Preferer un blocage silencieux a un reject pour ne pas renseigner un attaquant."
+				"Flux interdit rejeté par le pare-feu : " + label,
+				"Préférer un blocage silencieux à un reject pour ne pas renseigner un attaquant."
 		}
 		return finding.StatusReview, finding.SeverityMedium,
-			"RST recu sur un flux interdit: " + label,
-			"Le paquet a peut-etre traverse le pare-feu. Lancer warden listen dans la zone cible puis relancer avec -listener."
+			"RST reçu sur un flux interdit : " + label,
+			"Le paquet a peut-être traversé le pare-feu. Lancer warden listen dans la zone cible puis relancer avec -listener."
 	}
 
 	return finding.StatusError, finding.SeverityInfo,
-		"Resultat non interprete: " + label, ""
+		"Résultat non interprété : " + label, ""
 }
 
 // versionMismatch returns a printable list of listener versions that differ

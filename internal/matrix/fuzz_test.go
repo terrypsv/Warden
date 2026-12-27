@@ -29,7 +29,7 @@ func TestLoadRejectsOversizedFile(t *testing.T) {
 	if err := os.WriteFile(path, []byte(validYAML+strings.Repeat("#", maxFileSize)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "exceeds") {
+	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "dépasse") {
 		t.Errorf("err = %v", err)
 	}
 }

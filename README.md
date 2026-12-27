@@ -20,6 +20,8 @@ détecte.
 **Logiciel propriétaire.** Voir `LICENSE`. L'accès en lecture à ce dépôt ne
 confère aucun droit d'usage.
 
+![Mesure depuis une zone, une frontière par bloc](docs/capture.svg)
+
 ## État
 
 Mode source unique : le binaire tourne dans une zone et sonde les autres.
@@ -96,14 +98,41 @@ warden verify   -matrix configs/matrix.yaml -from red -out rapport.json
 | `-to <zone>` | discover | Limite la découverte à cette zone cible. |
 | `-ports <liste>` | discover, listen | Ports à balayer (`22,8000-8100` pour discover) ou à ouvrir (`22,80,443` pour listen). Vide, la liste par défaut s'applique. |
 | `-out <fichier>` | verify, discover | Écrit le rapport JSON dans ce fichier, lisible par son seul propriétaire sous Linux et macOS. |
-| `-timeout <durée>` | preflight, verify, discover | Délai par sonde, 2s par défaut (1s pour discover). |
+| `-timeout <durée>` | preflight, verify, discover | Délai par sonde, 2s par défaut (1s pour discover). Avec preflight et `verify -listener`, c'est aussi le temps laissé à l'écouteur pour s'annoncer. |
 | `-parallel <n>` | verify, discover | Nombre de sondes simultanées, 16 par défaut (64 pour discover), 1024 au plus. |
 | `-listener` | verify | Demande des verdicts stricts, validés zone par zone. |
 | `-token <jeton>` | preflight, verify, discover, listen | Jeton attendu des écouteurs. Pour verify, vide accepte toute bannière Warden. Pour listen, c'est le jeton annoncé, généré au hasard si vide. 64 caractères visibles au plus, sans espace. |
 | `-brief` | verify | Sortie d'une ligne, pour cron et supervision. |
+| `-color <mode>` | toutes | `auto` par défaut, `always` ou `never`. |
 | `-no-locality-check` | preflight, verify, discover | Désactive le contrôle de localité décrit plus bas. |
 | `-addr <adresse>` | listen | Adresse d'écoute, `0.0.0.0` par défaut. |
 | `-duration <durée>` | listen | Arrêt automatique après ce délai, 0 pour rester jusqu'à Ctrl+C. |
+
+### Lire le résultat
+
+L'affichage reprend le registre d'un poste-frontière. Le verdict vient en
+premier, puis une frontière par bloc, la plus grave en tête. La barrière posée
+entre les deux zones dit ce que la mesure a observé.
+
+| Barrière | Sans UTF-8 | Sens |
+|----------|------------|------|
+| `red ──┃── lan` | `red --\|-- lan` | fermée, rien n'est passé |
+| `red ──╏── dmz` | `red --:-- dmz` | rompue, au moins une fuite |
+| `red ──?── dmz` | `red --?-- dmz` | la mesure ne permet pas de conclure |
+
+Seuls les écarts sont détaillés, le reste est dans le rapport JSON. Une ligne se
+lit dans l'ordre port, barrière, état observé, action déclarée, gravité.
+
+La couleur se coupe toute seule hors d'un terminal, avec `NO_COLOR` ou avec
+`TERM=dumb`. La sortie lisible peut changer d'une version à l'autre. Pour un
+script, utiliser le JSON, `-brief` et le code de sortie, qui sont stables.
+
+Windows PowerShell 5.1 relit une sortie redirigée avec une ancienne page de
+codes, ce qui abîme les accents. Avant de rediriger :
+
+```powershell
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new()
+```
 
 ### Mesure en mode strict
 
@@ -278,6 +307,7 @@ internal/probe      sondes réseau, bannières, classification des résultats
 internal/verify     orchestration, verdicts, preflight
 internal/discover   services joignables absents de la matrice
 internal/locality   refus de mesurer depuis une machine hors de la zone source
+internal/console    couleurs, barrières, tableaux et progression
 internal/listen     écouteurs à placer dans les zones cibles
 internal/pool       exécution bornée des sondes, plafonds communs
 internal/finding    schéma de constat commun à la suite

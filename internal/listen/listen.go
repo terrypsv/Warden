@@ -34,7 +34,7 @@ const (
 func NewToken() (string, error) {
 	buf := make([]byte, 8)
 	if _, err := rand.Read(buf); err != nil {
-		return "", fmt.Errorf("generate token: %w", err)
+		return "", fmt.Errorf("création du jeton : %w", err)
 	}
 	return hex.EncodeToString(buf), nil
 }
@@ -61,7 +61,7 @@ func Serve(ctx context.Context, addr string, ports []int, token, version string,
 		return fmt.Errorf("no ports requested")
 	}
 	if len(ports) > MaxPorts {
-		return fmt.Errorf("%d ports demandes, maximum %d par ecouteur", len(ports), MaxPorts)
+		return fmt.Errorf("%d ports demandés, maximum %d par écouteur", len(ports), MaxPorts)
 	}
 	if err := probe.CheckToken(token); err != nil {
 		return err
@@ -72,7 +72,7 @@ func Serve(ctx context.Context, addr string, ports []int, token, version string,
 	// which reads like an IPv6 measurement when it is not one.
 	network := probe.NetworkFor(addr)
 	if network == "tcp" {
-		return fmt.Errorf("adresse d'ecoute invalide: %q", addr)
+		return fmt.Errorf("adresse d'écoute invalide, %q", addr)
 	}
 
 	banner := probe.Banner(token, version)
@@ -84,15 +84,15 @@ func Serve(ctx context.Context, addr string, ports []int, token, version string,
 		target := net.JoinHostPort(addr, strconv.Itoa(p))
 		ln, err := net.Listen(network, target)
 		if err != nil {
-			logf("port %d indisponible: %v", p, err)
+			logf("port %d indisponible, %v", p, err)
 			continue
 		}
 		listeners = append(listeners, ln)
-		logf("ecoute sur %s", target)
+		logf("écoute sur %s", target)
 		wg.Go(func() { announce(ctx, ln, banner, logf) })
 	}
 	if len(listeners) == 0 {
-		return fmt.Errorf("aucun port n'a pu etre ouvert")
+		return fmt.Errorf("aucun port n'a pu être ouvert")
 	}
 
 	<-ctx.Done()
@@ -100,7 +100,7 @@ func Serve(ctx context.Context, addr string, ports []int, token, version string,
 		_ = ln.Close()
 	}
 	wg.Wait()
-	logf("arret, %d port(s) libere(s)", len(listeners))
+	logf("arrêt, ports libérés, %d", len(listeners))
 	return nil
 }
 
@@ -113,7 +113,7 @@ func announce(ctx context.Context, ln net.Listener, banner string, logf func(str
 		if err != nil {
 			// Giving up here would leave a port that looks closed, and a
 			// refusal in strict mode reads as proof of filtering.
-			logf("connexion non acceptee sur %s: %v", ln.Addr(), err)
+			logf("connexion non acceptée sur %s, %v", ln.Addr(), err)
 			select {
 			case <-ctx.Done():
 				return
