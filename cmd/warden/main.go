@@ -18,9 +18,9 @@ import (
 	"strings"
 	"sync"
 	"syscall"
-	"text/tabwriter"
 	"time"
 
+	"github.com/terrypsv/Warden/internal/console"
 	"github.com/terrypsv/Warden/internal/discover"
 	"github.com/terrypsv/Warden/internal/finding"
 	"github.com/terrypsv/Warden/internal/listen"
@@ -58,6 +58,8 @@ func usagef(format string, a ...any) error {
 // exit code included.
 type app struct {
 	out, errOut io.Writer
+	style       console.Style
+	restore     func()
 }
 
 func main() {
@@ -68,7 +70,8 @@ func main() {
 }
 
 func run(ctx context.Context, args []string, out, errOut io.Writer) int {
-	a := app{out: out, errOut: errOut}
+	a := &app{out: out, errOut: errOut, restore: func() {}}
+	defer func() { a.restore() }()
 	if len(args) == 0 {
 		usage(errOut)
 		return exitUsage
@@ -96,7 +99,7 @@ func run(ctx context.Context, args []string, out, errOut io.Writer) int {
 	case "help", "-h", "--help":
 		usage(out)
 	default:
-		fmt.Fprintf(errOut, "sous-commande inconnue: %q\nAide: warden help\n", name)
+		fmt.Fprintf(errOut, "Commande inconnue, %q.\nAide : warden help\n", name)
 		return exitUsage
 	}
 
@@ -107,13 +110,13 @@ func run(ctx context.Context, args []string, out, errOut io.Writer) int {
 	case errors.Is(err, flag.ErrHelp):
 		return exitOK
 	case errors.As(err, &misuse):
-		fmt.Fprintf(errOut, "erreur: %v\nAide: warden %s -h\n", err, name)
+		fmt.Fprintf(errOut, "Erreur : %v\nAide : warden %s -h\n", err, name)
 		return exitUsage
 	case errors.Is(err, context.Canceled):
-		fmt.Fprintln(errOut, "mesure interrompue: aucun verdict rendu, aucun rapport ecrit")
+		fmt.Fprintln(errOut, "Mesure interrompue, aucun verdict rendu, aucun rapport écrit.")
 		return exitInterrupted
 	default:
-		fmt.Fprintf(errOut, "erreur: %v\n", err)
+		fmt.Fprintf(errOut, "Erreur : %v\n", err)
 		return exitRuntime
 	}
 }
@@ -121,22 +124,55 @@ func run(ctx context.Context, args []string, out, errOut io.Writer) int {
 // parse reads the options of one subcommand. A stray argument is refused:
 // the flag package stops at the first one, so every option after it would be
 // dropped in silence.
-func (a app) parse(fs *flag.FlagSet, args []string) error {
+func (a *app) parse(fs *flag.FlagSet, args []string) error {
 	fs.SetOutput(io.Discard)
+	color := fs.String("color", "auto", "couleur, "+console.ColorModes)
 	err := fs.Parse(args)
 	if errors.Is(err, flag.ErrHelp) {
-		fmt.Fprintf(a.out, "Options de warden %s:\n", fs.Name())
+		fmt.Fprintf(a.out, "Options de warden %s\n", fs.Name())
 		fs.SetOutput(a.out)
 		fs.PrintDefaults()
 		return err
 	}
 	if err != nil {
-		return usageError{err}
+		return usageError{optionError(err)}
 	}
 	if fs.NArg() > 0 {
-		return usagef("argument inattendu: %q", fs.Arg(0))
+		return usagef("argument inattendu %q", fs.Arg(0))
+	}
+	if a.style, a.restore, err = console.New(a.out, *color); err != nil {
+		return usageError{err}
 	}
 	return nil
+}
+
+// prober builds the TCP prober. When a listener is expected, its banner gets
+// the whole -timeout: on a loaded machine the default wait would miss it, and
+// the zone would lose its strict mode for no reason. Otherwise the short
+// default applies, since most services never speak first.
+func prober(timeout time.Duration, token string, expectListener bool) probe.TCPProber {
+	p := probe.TCPProber{Timeout: timeout, ExpectToken: token}
+	if expectListener {
+		p.BannerTimeout = max(timeout, probe.DefaultBannerTimeout)
+	}
+	return p
+}
+
+// optionError words the errors of the flag package in the language of the tool.
+func optionError(err error) error {
+	text := err.Error()
+	if name, ok := strings.CutPrefix(text, "flag provided but not defined: "); ok {
+		return fmt.Errorf("option inconnue %s", name)
+	}
+	if name, ok := strings.CutPrefix(text, "flag needs an argument: "); ok {
+		return fmt.Errorf("l'option %s attend une valeur", name)
+	}
+	if rest, ok := strings.CutPrefix(text, "invalid value "); ok {
+		value, name, _ := strings.Cut(rest, " for flag ")
+		name, _, _ = strings.Cut(name, ":")
+		return fmt.Errorf("valeur %s invalide pour %s", value, name)
+	}
+	return err
 }
 
 // checkProbing validates the options shared by the commands that probe.
@@ -145,10 +181,10 @@ func checkProbing(from, token string, timeout time.Duration, parallel int) error
 		return usagef("-from est obligatoire")
 	}
 	if timeout <= 0 {
-		return usagef("-timeout doit etre positif, %s recu", timeout)
+		return usagef("-timeout doit être positif, %s reçu", timeout)
 	}
 	if parallel < 1 || parallel > pool.MaxWorkers {
-		return usagef("-parallel doit etre compris entre 1 et %d, %d recu", pool.MaxWorkers, parallel)
+		return usagef("-parallel doit être compris entre 1 et %d, %d reçu", pool.MaxWorkers, parallel)
 	}
 	if token != "" {
 		if err := probe.CheckToken(token); err != nil {
@@ -158,51 +194,14 @@ func checkProbing(from, token string, timeout time.Duration, parallel int) error
 	return nil
 }
 
-func usage(w io.Writer) {
-	fmt.Fprint(w, `warden - validation active du cloisonnement reseau
-
-Usage:
-  warden validate  -matrix <fichier>
-  warden plan      -matrix <fichier> -from <zone>
-  warden preflight -matrix <fichier> -from <zone> [-token <jeton>]
-  warden verify    -matrix <fichier> -from <zone> [-listener] [-token <jeton>] [-out rapport.json] [-brief]
-  warden discover  -matrix <fichier> -from <zone> [-to <zone>] [-ports 22,8000-8100] [-out decouverte.json]
-  warden listen    -ports 22,80,443 [-addr 0.0.0.0] [-token <jeton>] [-duration 10m]
-  warden version
-
-Mode strict:
-  1. Dans chaque zone cible: warden listen -token <jeton> -duration 10m
-  2. Depuis la zone source:  warden preflight ... -token <jeton>
-  3. Si preflight est vert:  warden verify ... -listener -token <jeton>
-
-  Le mode strict ne s'applique qu'aux zones ou un ecouteur a reellement
-  repondu. Une zone non confirmee reste en blind et produit son constat.
-
-Decouverte:
-  verify controle ce qui est declare, discover trouve ce qui ne l'est pas.
-  Tout service signale par discover est un trou dans la declaration, pas
-  forcement dans le pare-feu.
-
-Localite:
-  verify, preflight et discover refusent de mesurer si la machine n'est pas
-  dans la zone source, ou si elle a une patte dans plusieurs zones. Une telle
-  machine contourne le pare-feu et produit un rapport faux mais credible.
-  Forcer avec -no-locality-check si le contournement est voulu.
-
-Codes de sortie:
-  0 conforme    1 usage    2 erreur d'execution    3 non-conformites detectees
-  130 mesure interrompue, aucun verdict rendu
-`)
-}
-
-// checkLocality refuse de mesurer depuis une machine mal placee, sauf
-// contournement explicite. C'est la garde contre le pire cas: un rapport faux
-// mais credible, produit quand la sonde ne traverse pas le pare-feu parce
-// qu'elle part d'une machine qui n'est pas dans la zone declaree, ou qui a une
-// patte dans plusieurs zones a la fois.
-func (a app) checkLocality(m *matrix.Matrix, from string, skip bool) error {
+// checkLocality refuse de mesurer depuis une machine mal placée, sauf
+// contournement explicite. C'est la garde contre le pire cas, un rapport faux
+// mais crédible, produit quand la sonde ne traverse pas le pare-feu parce
+// qu'elle part d'une machine qui n'est pas dans la zone déclarée, ou qui a une
+// patte dans plusieurs zones à la fois.
+func (a *app) checkLocality(m *matrix.Matrix, from string, skip bool) error {
 	if skip {
-		fmt.Fprintln(a.errOut, "avertissement: verification de localite desactivee (-no-locality-check)")
+		fmt.Fprintln(a.errOut, "Avertissement : contrôle de localité désactivé (-no-locality-check)")
 		return nil
 	}
 	zones := make([]locality.Zone, 0, len(m.Zones))
@@ -222,7 +221,7 @@ func localityLabel(skipped bool) string {
 	return "passed"
 }
 
-func (a app) validate(args []string) error {
+func (a *app) validate(args []string) error {
 	fs := flag.NewFlagSet("validate", flag.ContinueOnError)
 	path := fs.String("matrix", "configs/matrix.yaml", "chemin de la matrice de flux")
 	if err := a.parse(fs, args); err != nil {
@@ -233,12 +232,17 @@ func (a app) validate(args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(a.out, "matrice valide: %d zone(s), %d flux declare(s), defaut %s\n",
-		len(m.Zones), len(m.Flows), m.Default)
+	fallback := "interdit"
+	if m.Default == matrix.ActionAllow {
+		fallback = "autorisé"
+	}
+	fmt.Fprintf(a.out, "Matrice valide, %s, %s, tout le reste %s\n",
+		console.Count(len(m.Zones), "zone", "zones"),
+		console.Count(len(m.Flows), "flux déclaré", "flux déclarés"), fallback)
 	return nil
 }
 
-func (a app) plan(args []string) error {
+func (a *app) plan(args []string) error {
 	fs := flag.NewFlagSet("plan", flag.ContinueOnError)
 	path := fs.String("matrix", "configs/matrix.yaml", "chemin de la matrice de flux")
 	from := fs.String("from", "", "zone depuis laquelle les sondes partent")
@@ -258,32 +262,17 @@ func (a app) plan(args []string) error {
 		return err
 	}
 
-	tw := tabwriter.NewWriter(a.out, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "FLUX\tCIBLE\tATTENDU\tSOURCE")
-	declared := 0
-	for _, c := range cases {
-		origin := "defaut"
-		if c.Declared {
-			origin = "declare"
-			declared++
-		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", c.Key, c.To.Probe, c.Expected, origin)
-	}
-	if err := tw.Flush(); err != nil {
-		return err
-	}
-	fmt.Fprintf(a.out, "\n%d controle(s): %d declare(s), %d issu(s) de l'action par defaut\n",
-		len(cases), declared, len(cases)-declared)
+	a.showPlan(cases, *from)
 	return nil
 }
 
-func (a app) preflight(ctx context.Context, args []string) (int, error) {
+func (a *app) preflight(ctx context.Context, args []string) (int, error) {
 	fs := flag.NewFlagSet("preflight", flag.ContinueOnError)
 	path := fs.String("matrix", "configs/matrix.yaml", "chemin de la matrice de flux")
 	from := fs.String("from", "", "zone depuis laquelle les sondes partent")
-	token := fs.String("token", "", "jeton attendu des ecouteurs")
-	timeout := fs.Duration("timeout", 2*time.Second, "delai par sonde")
-	noLocalityCheck := fs.Bool("no-locality-check", false, "ne pas verifier que la machine est dans la zone source")
+	token := fs.String("token", "", "jeton attendu des écouteurs")
+	timeout := fs.Duration("timeout", 2*time.Second, "délai par sonde")
+	noLocalityCheck := fs.Bool("no-locality-check", false, "ne pas vérifier que la machine est dans la zone source")
 	if err := a.parse(fs, args); err != nil {
 		return exitUsage, err
 	}
@@ -301,7 +290,7 @@ func (a app) preflight(ctx context.Context, args []string) (int, error) {
 
 	runner := &verify.Runner{
 		Matrix:  m,
-		Prober:  probe.TCPProber{Timeout: *timeout, ExpectToken: *token},
+		Prober:  prober(*timeout, *token, true),
 		Version: version,
 		Options: verify.Options{From: *from},
 	}
@@ -311,56 +300,23 @@ func (a app) preflight(ctx context.Context, args []string) (int, error) {
 		return exitRuntime, err
 	}
 
-	tw := tabwriter.NewWriter(a.out, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "ZONE\tECOUTEUR\tPORT\tVERSION\tPORTS TESTES")
-	missing := 0
-	for _, st := range statuses {
-		state := "absent"
-		port := "-"
-		listenerVersion := "-"
-		if st.Confirmed {
-			state = "confirme"
-			port = strconv.Itoa(st.Port)
-			listenerVersion = st.Version
-			if listenerVersion == "" {
-				listenerVersion = "inconnue"
-			}
-		} else {
-			missing++
-		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%d\n", st.Zone, state, port, listenerVersion, st.Tried)
-	}
-	if err := tw.Flush(); err != nil {
-		return exitRuntime, err
-	}
-	fmt.Fprintln(a.out)
-
-	for _, st := range statuses {
-		if st.Confirmed && st.Version != "" && st.Version != version {
-			fmt.Fprintf(a.out, "attention: zone %s en version %s, sonde en version %s\n", st.Zone, st.Version, version)
-		}
-	}
-
-	if missing > 0 {
-		fmt.Fprintf(a.out, "%d zone(s) sans ecouteur confirme. Les verdicts y seront blind.\n", missing)
-		fmt.Fprintln(a.out, "note: une zone entierement bloquee ne peut pas etre confirmee, c'est attendu.")
+	if a.showPreflight(statuses, *from) > 0 {
 		return exitNonCompliant, nil
 	}
-	fmt.Fprintln(a.out, "toutes les zones cibles sont pretes pour une mesure en mode strict")
 	return exitOK, nil
 }
 
-func (a app) discover(ctx context.Context, args []string) (int, error) {
+func (a *app) discover(ctx context.Context, args []string) (int, error) {
 	fs := flag.NewFlagSet("discover", flag.ContinueOnError)
 	path := fs.String("matrix", "configs/matrix.yaml", "chemin de la matrice de flux")
 	from := fs.String("from", "", "zone depuis laquelle les sondes partent")
-	to := fs.String("to", "", "limiter la decouverte a cette zone cible")
-	portSpec := fs.String("ports", "", "ports et plages, ex 22,8000-8100. Vide = liste etendue par defaut")
-	out := fs.String("out", "", "ecrire le rapport JSON dans ce fichier")
-	timeout := fs.Duration("timeout", time.Second, "delai par sonde")
-	parallel := fs.Int("parallel", 64, "nombre de sondes simultanees")
-	token := fs.String("token", "", "jeton des ecouteurs warden, pour ne pas les confondre avec des services")
-	noLocalityCheck := fs.Bool("no-locality-check", false, "ne pas verifier que la machine est dans la zone source")
+	to := fs.String("to", "", "limiter la découverte à cette zone cible")
+	portSpec := fs.String("ports", "", "ports et plages, ex 22,8000-8100. vide pour la liste étendue par défaut")
+	out := fs.String("out", "", "écrire le rapport JSON dans ce fichier")
+	timeout := fs.Duration("timeout", time.Second, "délai par sonde")
+	parallel := fs.Int("parallel", 64, "nombre de sondes simultanées")
+	token := fs.String("token", "", "jeton des écouteurs Warden, pour ne pas les confondre avec des services")
+	noLocalityCheck := fs.Bool("no-locality-check", false, "ne pas vérifier que la machine est dans la zone source")
 	if err := a.parse(fs, args); err != nil {
 		return exitUsage, err
 	}
@@ -381,9 +337,17 @@ func (a app) discover(ctx context.Context, args []string) (int, error) {
 		return exitRuntime, err
 	}
 
+	swept, targets := len(ports), len(m.Zones)-1
+	if swept == 0 {
+		swept = len(discover.DefaultPorts)
+	}
+	if *to != "" {
+		targets = 1
+	}
+	progress := console.StartProgress(a.errOut, swept*targets, "ports")
 	runner := &discover.Runner{
 		Matrix:  m,
-		Prober:  probe.TCPProber{Timeout: *timeout, ExpectToken: *token},
+		Prober:  counted{probe.TCPProber{Timeout: *timeout, ExpectToken: *token}, progress},
 		Version: version,
 		Options: discover.Options{
 			From:     *from,
@@ -394,85 +358,44 @@ func (a app) discover(ctx context.Context, args []string) (int, error) {
 	}
 
 	services, err := runner.Run(ctx)
+	progress.End()
 	if err != nil {
 		return exitRuntime, err
 	}
 
 	// Written before any display: an empty result is a result, and an older
 	// report left in place would pass for the current one.
+	report := discover.Report(services, *from, version)
+	report.Run.Context["locality_check"] = localityLabel(*noLocalityCheck)
+	report.Run.Context["probe_errors"] = strconv.Itoa(runner.Failed)
 	if *out != "" {
-		report := discover.Report(services, *from, version)
-		report.Run.Context["locality_check"] = localityLabel(*noLocalityCheck)
-		report.Run.Context["probe_errors"] = strconv.Itoa(runner.Failed)
 		if err := report.WriteFile(*out); err != nil {
 			return exitRuntime, err
 		}
 	}
 	if runner.Failed > 0 {
-		fmt.Fprintf(a.errOut, "avertissement: %d sonde(s) en erreur, ces ports n'ont pas ete mesures\n", runner.Failed)
+		fmt.Fprintf(a.errOut, "Avertissement : %s, ces ports n'ont pas été mesurés\n",
+			console.Count(runner.Failed, "sonde en erreur", "sondes en erreur"))
 	}
 
-	swept := len(ports)
-	if swept == 0 {
-		swept = len(discover.DefaultPorts)
-	}
-	fmt.Fprintf(a.out, "warden %s - decouverte depuis %s, %d port(s) balaye(s) par zone\n\n", version, *from, swept)
-
-	if len(services) == 0 {
-		fmt.Fprintln(a.out, "aucun service joignable")
-		if *out != "" {
-			fmt.Fprintf(a.out, "rapport JSON: %s\n", *out)
-		}
-		return exitOK, nil
-	}
-
-	tw := tabwriter.NewWriter(a.out, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "ZONE\tPORT\tETAT\tDETAIL")
-	for _, s := range services {
-		state := "non declare"
-		detail := "-"
-		switch {
-		case s.ListenerConfirmed:
-			state = "ecouteur warden"
-			detail = "ignore"
-		case s.Declared:
-			state = "declare"
-			detail = string(s.Action)
-		case s.Banner != "":
-			detail = s.Banner
-		}
-		fmt.Fprintf(tw, "%s\t%d\t%s\t%s\n", s.Zone, s.Port, state, detail)
-	}
-	if err := tw.Flush(); err != nil {
-		return exitRuntime, err
-	}
-
-	undeclared := discover.Undeclared(services)
-	fmt.Fprintf(a.out, "\n%d service(s) joignable(s), dont %d absent(s) de la matrice\n",
-		len(services), len(undeclared))
-
-	if *out != "" {
-		fmt.Fprintf(a.out, "rapport JSON: %s\n", *out)
-	}
-
-	if fragment := discover.YAMLSuggestion(services, *from); fragment != "" {
-		fmt.Fprintf(a.out, "\nA integrer dans la matrice apres relecture:\n\n%s", fragment)
+	a.showDiscover(services, *from, swept, report, *out)
+	if len(discover.Undeclared(services)) > 0 {
 		return exitNonCompliant, nil
 	}
 	return exitOK, nil
 }
 
-func (a app) verify(ctx context.Context, args []string) (int, error) {
+func (a *app) verify(ctx context.Context, args []string) (int, error) {
 	fs := flag.NewFlagSet("verify", flag.ContinueOnError)
 	path := fs.String("matrix", "configs/matrix.yaml", "chemin de la matrice de flux")
 	from := fs.String("from", "", "zone depuis laquelle les sondes partent")
-	out := fs.String("out", "", "ecrire le rapport JSON dans ce fichier")
-	timeout := fs.Duration("timeout", 2*time.Second, "delai par sonde")
-	parallel := fs.Int("parallel", 16, "nombre de sondes simultanees")
-	listener := fs.Bool("listener", false, "demander des verdicts stricts, valides zone par zone")
-	token := fs.String("token", "", "jeton attendu des ecouteurs, vide accepte toute banniere warden")
+	out := fs.String("out", "", "écrire le rapport JSON dans ce fichier")
+	timeout := fs.Duration("timeout", 2*time.Second, "délai par sonde")
+	parallel := fs.Int("parallel", 16, "nombre de sondes simultanées")
+	listener := fs.Bool("listener", false, "demander des verdicts stricts, validés zone par zone")
+	token := fs.String("token", "", "jeton attendu des écouteurs, vide accepte toute bannière Warden")
 	brief := fs.Bool("brief", false, "sortie d'une ligne, pour cron et supervision")
-	noLocalityCheck := fs.Bool("no-locality-check", false, "ne pas verifier que la machine est dans la zone source")
+	noLocalityCheck := fs.Bool("no-locality-check", false, "ne pas vérifier que la machine est dans la zone source")
 	if err := a.parse(fs, args); err != nil {
 		return exitUsage, err
 	}
@@ -488,12 +411,14 @@ func (a app) verify(ctx context.Context, args []string) (int, error) {
 		return exitRuntime, err
 	}
 
+	cases, err := m.Cases(*from)
+	if err != nil {
+		return exitRuntime, err
+	}
+	progress := console.StartProgress(a.errOut, len(cases), "passages")
 	runner := &verify.Runner{
-		Matrix: m,
-		Prober: probe.TCPProber{
-			Timeout:     *timeout,
-			ExpectToken: *token,
-		},
+		Matrix:  m,
+		Prober:  counted{prober(*timeout, *token, *listener), progress},
 		Version: version,
 		Options: verify.Options{
 			From:              *from,
@@ -503,6 +428,7 @@ func (a app) verify(ctx context.Context, args []string) (int, error) {
 	}
 
 	report, err := runner.Run(ctx)
+	progress.End()
 	if err != nil {
 		return exitRuntime, err
 	}
@@ -523,90 +449,30 @@ func (a app) verify(ctx context.Context, args []string) (int, error) {
 			counts[finding.StatusPass], counts[finding.StatusSkipped],
 			counts[finding.StatusError])
 	} else {
-		a.printSummary(report, counts, *listener, *out)
+		a.showVerify(report, *from, *listener, *out)
 	}
 
 	if counts[finding.StatusFail] > 0 {
 		return exitNonCompliant, nil
 	}
 	if !verify.Conclusive(report) {
-		return exitRuntime, fmt.Errorf("aucune sonde n'a abouti, la conformite n'a pas pu etre jugee")
+		return exitRuntime, fmt.Errorf("aucune sonde n'a abouti, la conformité n'a pas pu être jugée")
 	}
 	return exitOK, nil
 }
 
-func (a app) printSummary(report *finding.Report, counts map[finding.Status]int, listenerRequested bool, out string) {
-	strictZones := verify.StrictZones(report)
-
-	mode := "blind"
-	if listenerRequested {
-		if len(strictZones) == 0 {
-			mode = "strict demande, aucune zone confirmee"
-		} else {
-			mode = "strict confirme sur " + strings.Join(strictZones, ", ")
-		}
-	}
-
-	fmt.Fprintf(a.out, "warden %s - run %s - mode %s\n", version, report.Run.ID, mode)
-	fmt.Fprintf(a.out, "%d controle(s): %d fail, %d review, %d pass, %d skipped, %d error\n\n",
-		len(report.Findings),
-		counts[finding.StatusFail], counts[finding.StatusReview],
-		counts[finding.StatusPass], counts[finding.StatusSkipped],
-		counts[finding.StatusError])
-
-	tw := tabwriter.NewWriter(a.out, 0, 4, 2, ' ', 0)
-	shown := 0
-	for _, f := range report.Findings {
-		if f.Status != finding.StatusFail && f.Status != finding.StatusReview {
-			continue
-		}
-		if shown == 0 {
-			fmt.Fprintln(tw, "STATUT\tGRAVITE\tCIBLE\tATTENDU\tOBSERVE")
-		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n",
-			f.Status, f.Severity, f.Target.Identifier, f.Expected, shortOutcome(f.Observed))
-		shown++
-	}
-	if shown > 0 {
-		_ = tw.Flush()
-		fmt.Fprintln(a.out)
-	} else if verify.Conclusive(report) {
-		fmt.Fprintln(a.out, "aucun ecart entre la matrice et le reseau observe")
-	}
-	if n := counts[finding.StatusError]; n > 0 {
-		fmt.Fprintf(a.out, "attention: %d controle(s) en erreur, non juges\n", n)
-	}
-
-	if listenerRequested && len(strictZones) == 0 {
-		fmt.Fprintln(a.out, "note: -listener demande mais aucune banniere warden recue. Les verdicts restent blind.")
-	}
-	if !listenerRequested && counts[finding.StatusReview] > 0 {
-		fmt.Fprintln(a.out, "note: mode blind, les RST sont ambigus. Lancer warden listen dans les zones cibles puis relancer avec -listener.")
-	}
-	if out != "" {
-		fmt.Fprintf(a.out, "rapport JSON: %s\n", out)
-	}
-}
-
-func shortOutcome(s string) string {
-	if i := strings.Index(s, " ("); i > 0 && !strings.HasPrefix(s, "open (") {
-		return s[:i]
-	}
-	return s
-}
-
-func (a app) listen(ctx context.Context, args []string) error {
+func (a *app) listen(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("listen", flag.ContinueOnError)
-	addr := fs.String("addr", "0.0.0.0", "adresse d'ecoute")
-	raw := fs.String("ports", "", "ports TCP separes par des virgules, vide = ports de balayage par defaut")
-	token := fs.String("token", "", "jeton a annoncer, genere aleatoirement si vide")
-	duration := fs.Duration("duration", 0, "arret automatique apres ce delai, 0 pour rester jusqu'a Ctrl+C")
+	addr := fs.String("addr", "0.0.0.0", "adresse d'écoute")
+	raw := fs.String("ports", "", "ports TCP séparés par des virgules, vide pour les ports de balayage par défaut")
+	token := fs.String("token", "", "jeton à annoncer, généré au hasard si vide")
+	duration := fs.Duration("duration", 0, "arrêt automatique après ce délai, 0 pour rester jusqu'à Ctrl+C")
 	if err := a.parse(fs, args); err != nil {
 		return err
 	}
 
 	if *duration < 0 {
-		return usagef("-duration doit etre positif, %s recu", *duration)
+		return usagef("-duration doit être positif, %s reçu", *duration)
 	}
 	ports, err := parsePorts(*raw)
 	if err != nil {
@@ -623,17 +489,16 @@ func (a app) listen(ctx context.Context, args []string) error {
 		return usageError{err}
 	}
 
-	limit := "aucune, Ctrl+C pour arreter"
+	limit := "jusqu'à Ctrl+C"
 	if *duration > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, *duration)
 		defer cancel()
-		limit = "arret automatique dans " + duration.String()
+		limit = "arrêt automatique dans " + duration.String()
 	}
 
-	fmt.Fprintf(a.out, "warden %s - ecoute sur %d port(s), %s\n", version, len(ports), limit)
-	fmt.Fprintf(a.out, "jeton: %s\n", value)
-	fmt.Fprintf(a.out, "cote sonde: warden preflight ... -token %s\n\n", value)
+	fmt.Fprintf(a.out, "%s sur %s, %s\n", a.style.Bold("Écoute"), console.Count(len(ports), "port", "ports"), limit)
+	fmt.Fprintf(a.out, "Jeton %s\n\n", value)
 
 	// Every port logs from its own goroutine.
 	var mu sync.Mutex
@@ -660,7 +525,7 @@ func parsePorts(raw string) ([]int, error) {
 			return nil, fmt.Errorf("port invalide %q", field)
 		}
 		if p < 1 || p > 65535 {
-			return nil, fmt.Errorf("port hors plage: %d", p)
+			return nil, fmt.Errorf("port hors plage, %d", p)
 		}
 		if seen[p] {
 			continue
@@ -672,7 +537,7 @@ func parsePorts(raw string) ([]int, error) {
 		return nil, fmt.Errorf("aucun port valide fourni")
 	}
 	if len(ports) > listen.MaxPorts {
-		return nil, fmt.Errorf("%d ports demandes, maximum %d par ecouteur", len(ports), listen.MaxPorts)
+		return nil, fmt.Errorf("%d ports demandés, maximum %d par écouteur", len(ports), listen.MaxPorts)
 	}
 	sort.Ints(ports)
 	return ports, nil

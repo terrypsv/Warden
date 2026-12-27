@@ -67,7 +67,7 @@ usurper son adresse. La comparaison du jeton en temps constant n'y change rien.
 
 **Limite assumée.** Une preuve par défi et réponse, avec un secret jamais
 transmis, fermerait ce point. En attendant, utiliser une machine de confiance
-comme adresse de sonde, et relire les services marqués `ecouteur warden` dans
+comme adresse de sonde, et relire les services marqués `écouteur Warden` dans
 la sortie de `discover`.
 
 `-token` passe en argument, il est donc visible dans la liste des processus.

@@ -11,6 +11,10 @@ import (
 	"time"
 )
 
+// slow laisse à un écouteur le temps de répondre sur une machine chargée. Sans
+// effet sinon: le service ferme la connexion, et la lecture s'arrête là.
+const slow = 30 * time.Second
+
 // serveBanner starts a listener that announces the given text then closes.
 // An empty text means the listener stays silent, like most real services.
 func serveBanner(t *testing.T, text string) int {
@@ -39,7 +43,7 @@ func serveBanner(t *testing.T, text string) int {
 func TestCheckConfirmsWardenListener(t *testing.T) {
 	port := serveBanner(t, Banner("deadbeefcafe0001", "0.1.0"))
 
-	p := TCPProber{Timeout: time.Second, ExpectToken: "deadbeefcafe0001"}
+	p := TCPProber{Timeout: time.Second, BannerTimeout: slow, ExpectToken: "deadbeefcafe0001"}
 	res := p.Check(context.Background(), "127.0.0.1", "tcp", port)
 
 	if res.Outcome != OutcomeOpen {
@@ -56,7 +60,7 @@ func TestCheckConfirmsWardenListener(t *testing.T) {
 func TestCheckAcceptsUnversionedBanner(t *testing.T) {
 	port := serveBanner(t, Banner("abc", ""))
 
-	res := TCPProber{Timeout: time.Second, ExpectToken: "abc"}.
+	res := TCPProber{Timeout: time.Second, BannerTimeout: slow, ExpectToken: "abc"}.
 		Check(context.Background(), "127.0.0.1", "tcp", port)
 
 	if !res.ListenerConfirmed {
@@ -70,7 +74,7 @@ func TestCheckAcceptsUnversionedBanner(t *testing.T) {
 func TestCheckRejectsWrongToken(t *testing.T) {
 	port := serveBanner(t, Banner("aaaaaaaaaaaaaaaa", "0.1.0"))
 
-	res := TCPProber{Timeout: time.Second, ExpectToken: "bbbbbbbbbbbbbbbb"}.
+	res := TCPProber{Timeout: time.Second, BannerTimeout: slow, ExpectToken: "bbbbbbbbbbbbbbbb"}.
 		Check(context.Background(), "127.0.0.1", "tcp", port)
 
 	if res.Outcome != OutcomeOpen {
@@ -98,7 +102,7 @@ func TestCheckSilentServiceIsNotConfirmed(t *testing.T) {
 func TestCheckForeignBannerIsNotConfirmed(t *testing.T) {
 	port := serveBanner(t, "SSH-2.0-OpenSSH_9.6\r\n")
 
-	res := TCPProber{Timeout: time.Second}.Check(context.Background(), "127.0.0.1", "tcp", port)
+	res := TCPProber{Timeout: time.Second, BannerTimeout: slow}.Check(context.Background(), "127.0.0.1", "tcp", port)
 
 	if res.ListenerConfirmed {
 		t.Error("une banniere SSH ne doit pas confirmer un ecouteur warden")
@@ -160,7 +164,7 @@ func TestCheckClosedPortIsRefused(t *testing.T) {
 		t.Fatalf("Close: %v", err)
 	}
 
-	res := TCPProber{Timeout: time.Second}.Check(context.Background(), "127.0.0.1", "tcp", port)
+	res := TCPProber{Timeout: time.Second, BannerTimeout: slow}.Check(context.Background(), "127.0.0.1", "tcp", port)
 	if res.Outcome != OutcomeRefused {
 		t.Skipf("plateforme renvoyant %q sur loopback ferme, detail: %s", res.Outcome, res.Detail)
 	}
@@ -186,7 +190,7 @@ func TestCheckSkipsNonTCP(t *testing.T) {
 func TestCheckCancelledContextIsAnError(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	res := TCPProber{Timeout: time.Second}.Check(ctx, "10.255.255.1", "tcp", 445)
+	res := TCPProber{Timeout: time.Second, BannerTimeout: slow}.Check(ctx, "10.255.255.1", "tcp", 445)
 	if res.Outcome != OutcomeError {
 		t.Fatalf("outcome = %q, want error", res.Outcome)
 	}
@@ -237,7 +241,7 @@ func TestCheckOverIPv6(t *testing.T) {
 	}()
 
 	port := ln.Addr().(*net.TCPAddr).Port
-	res := TCPProber{Timeout: time.Second, ExpectToken: "v6token"}.
+	res := TCPProber{Timeout: time.Second, BannerTimeout: slow, ExpectToken: "v6token"}.
 		Check(context.Background(), "::1", "tcp", port)
 
 	if res.Outcome != OutcomeOpen {
@@ -258,7 +262,7 @@ func TestIPv4ListenerIsNotReachedOverIPv6(t *testing.T) {
 	t.Cleanup(func() { _ = ln.Close() })
 
 	port := ln.Addr().(*net.TCPAddr).Port
-	res := TCPProber{Timeout: time.Second}.Check(context.Background(), "::1", "tcp", port)
+	res := TCPProber{Timeout: time.Second, BannerTimeout: slow}.Check(context.Background(), "::1", "tcp", port)
 
 	if res.Outcome == OutcomeOpen {
 		t.Error("une sonde IPv6 ne doit pas atteindre un ecouteur IPv4")

@@ -115,16 +115,16 @@ type Matrix struct {
 func Load(path string) (*Matrix, error) {
 	f, err := os.Open(path) // #nosec G304 -- le chemin vient de l'operateur, avec ses propres droits
 	if err != nil {
-		return nil, fmt.Errorf("read matrix: %w", err)
+		return nil, fmt.Errorf("lecture de la matrice : %w", err)
 	}
 	defer func() { _ = f.Close() }()
 
 	raw, err := io.ReadAll(io.LimitReader(f, maxFileSize+1))
 	if err != nil {
-		return nil, fmt.Errorf("read matrix: %w", err)
+		return nil, fmt.Errorf("lecture de la matrice : %w", err)
 	}
 	if len(raw) > maxFileSize {
-		return nil, fmt.Errorf("read matrix: %s exceeds %d bytes", path, maxFileSize)
+		return nil, fmt.Errorf("lecture de la matrice : %q dépasse %d octets", path, maxFileSize)
 	}
 	return Parse(raw)
 }
@@ -135,11 +135,11 @@ func Parse(raw []byte) (*Matrix, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(raw))
 	dec.KnownFields(true)
 	if err := dec.Decode(&m); err != nil {
-		return nil, fmt.Errorf("parse matrix: %w", err)
+		return nil, fmt.Errorf("analyse de la matrice : %w", err)
 	}
 	// A second document would be ignored in silence, along with its flows.
 	if err := dec.Decode(new(yaml.Node)); !errors.Is(err, io.EOF) {
-		return nil, fmt.Errorf("parse matrix: a single YAML document is expected")
+		return nil, fmt.Errorf("analyse de la matrice : un seul document YAML est attendu")
 	}
 	if err := m.Validate(); err != nil {
 		return nil, err
@@ -152,28 +152,28 @@ func Parse(raw []byte) (*Matrix, error) {
 // into a passing check, which is worse than no tool at all.
 func (m *Matrix) Validate() error {
 	if m.Version != SchemaVersion {
-		return fmt.Errorf("unsupported matrix version %d (expected %d)", m.Version, SchemaVersion)
+		return fmt.Errorf("version de matrice %d non prise en charge, %d attendue", m.Version, SchemaVersion)
 	}
 	switch m.Default {
 	case ActionAllow, ActionDeny:
 	default:
-		return fmt.Errorf("default must be %q or %q, got %q", ActionAllow, ActionDeny, m.Default)
+		return fmt.Errorf("default vaut %q ou %q, %q reçu", ActionAllow, ActionDeny, m.Default)
 	}
 	if len(m.Zones) < 2 {
-		return fmt.Errorf("at least two zones are required, got %d", len(m.Zones))
+		return fmt.Errorf("il faut au moins deux zones, %d déclarée", len(m.Zones))
 	}
 
 	known := make(map[string]bool, len(m.Zones))
 	for i := range m.Zones {
 		z := &m.Zones[i]
 		if z.Name == "" {
-			return fmt.Errorf("zone %d: name is empty", i)
+			return fmt.Errorf("zone %d, nom vide", i)
 		}
 		if strings.ContainsFunc(z.Name, func(r rune) bool { return !unicode.IsPrint(r) }) {
-			return fmt.Errorf("zone %d: name %q contains a control character", i, z.Name)
+			return fmt.Errorf("zone %d, le nom %q contient un caractère de contrôle", i, z.Name)
 		}
 		if known[z.Name] {
-			return fmt.Errorf("zone %q is declared twice", z.Name)
+			return fmt.Errorf("zone %q déclarée deux fois", z.Name)
 		}
 		known[z.Name] = true
 
@@ -182,72 +182,72 @@ func (m *Matrix) Validate() error {
 			z.Family = FamilyIPv4
 		case FamilyIPv4, FamilyIPv6:
 		default:
-			return fmt.Errorf("zone %q: family must be %q or %q, got %q",
+			return fmt.Errorf("zone %q, family vaut %q ou %q, %q reçu",
 				z.Name, FamilyIPv4, FamilyIPv6, z.Family)
 		}
 
 		ip, network, err := net.ParseCIDR(z.CIDR)
 		if err != nil {
-			return fmt.Errorf("zone %q: invalid cidr %q", z.Name, z.CIDR)
+			return fmt.Errorf("zone %q, cidr invalide %q", z.Name, z.CIDR)
 		}
 		if isIPv4(ip) != (z.Family == FamilyIPv4) {
-			return fmt.Errorf("zone %q: cidr %s does not match family %s", z.Name, z.CIDR, z.Family)
+			return fmt.Errorf("zone %q, le cidr %s ne correspond pas à la famille %s", z.Name, z.CIDR, z.Family)
 		}
 
 		probe := net.ParseIP(z.Probe)
 		if probe == nil {
-			return fmt.Errorf("zone %q: probe must be a bare IP address, got %q", z.Name, z.Probe)
+			return fmt.Errorf("zone %q, probe doit être une adresse IP seule, %q reçu", z.Name, z.Probe)
 		}
 		if isIPv4(probe) != (z.Family == FamilyIPv4) {
-			return fmt.Errorf("zone %q: probe %s does not match family %s", z.Name, z.Probe, z.Family)
+			return fmt.Errorf("zone %q, l'adresse probe %s ne correspond pas à la famille %s", z.Name, z.Probe, z.Family)
 		}
 		if !network.Contains(probe) {
-			return fmt.Errorf("zone %q: probe %s is outside %s", z.Name, z.Probe, z.CIDR)
+			return fmt.Errorf("zone %q, l'adresse probe %s est hors de %s", z.Name, z.Probe, z.CIDR)
 		}
 	}
 
 	for _, p := range m.SweepPorts {
 		if p < 1 || p > 65535 {
-			return fmt.Errorf("sweep_ports: %d is out of range", p)
+			return fmt.Errorf("sweep_ports, port hors plage %d", p)
 		}
 	}
 
 	seenKey := make(map[string]bool)
 	for i, f := range m.Flows {
 		if !known[f.From] {
-			return fmt.Errorf("flow %d: unknown source zone %q", i, f.From)
+			return fmt.Errorf("flux %d, zone source inconnue %q", i, f.From)
 		}
 		if !known[f.To] {
-			return fmt.Errorf("flow %d: unknown destination zone %q", i, f.To)
+			return fmt.Errorf("flux %d, zone de destination inconnue %q", i, f.To)
 		}
 		if f.From == f.To {
-			return fmt.Errorf("flow %d: source and destination are the same zone (%q)", i, f.From)
+			return fmt.Errorf("flux %d, la source et la destination sont la même zone %q", i, f.From)
 		}
 		switch f.Proto {
 		case ProtoTCP, ProtoUDP:
 			if len(f.Ports) == 0 {
-				return fmt.Errorf("flow %d (%s -> %s): %s requires at least one port", i, f.From, f.To, f.Proto)
+				return fmt.Errorf("flux %d (%s -> %s), %s demande au moins un port", i, f.From, f.To, f.Proto)
 			}
 			for _, p := range f.Ports {
 				if p < 1 || p > 65535 {
-					return fmt.Errorf("flow %d (%s -> %s): port %d is out of range", i, f.From, f.To, p)
+					return fmt.Errorf("flux %d (%s -> %s), port hors plage %d", i, f.From, f.To, p)
 				}
 			}
 		case ProtoICMP:
 			if len(f.Ports) != 0 {
-				return fmt.Errorf("flow %d (%s -> %s): icmp does not take ports", i, f.From, f.To)
+				return fmt.Errorf("flux %d (%s -> %s), icmp ne prend pas de port", i, f.From, f.To)
 			}
 		default:
-			return fmt.Errorf("flow %d: unsupported proto %q", i, f.Proto)
+			return fmt.Errorf("flux %d, protocole non pris en charge %q", i, f.Proto)
 		}
 		switch f.Action {
 		case ActionAllow, ActionDeny:
 		default:
-			return fmt.Errorf("flow %d: action must be %q or %q, got %q", i, ActionAllow, ActionDeny, f.Action)
+			return fmt.Errorf("flux %d, action vaut %q ou %q, %q reçu", i, ActionAllow, ActionDeny, f.Action)
 		}
 		for _, k := range f.keys() {
 			if seenKey[k] {
-				return fmt.Errorf("flow %d: %s is declared more than once", i, k)
+				return fmt.Errorf("flux %d, %s est déclaré plusieurs fois", i, k)
 			}
 			seenKey[k] = true
 		}
@@ -295,7 +295,7 @@ func (c Case) Network() string {
 func (m *Matrix) Cases(from string) ([]Case, error) {
 	src, ok := m.Zone(from)
 	if !ok {
-		return nil, fmt.Errorf("unknown source zone %q", from)
+		return nil, fmt.Errorf("zone source inconnue, %q", from)
 	}
 
 	sweep := m.SweepPorts
@@ -311,7 +311,7 @@ func (m *Matrix) Cases(from string) ([]Case, error) {
 		}
 	}
 	if total > pool.MaxChecks {
-		return nil, fmt.Errorf("%d controles demandes depuis la zone %q, maximum %d: reduire sweep_ports ou decouper la matrice",
+		return nil, fmt.Errorf("%d contrôles demandés depuis la zone %q, maximum %d. Réduire sweep_ports ou découper la matrice",
 			total, from, pool.MaxChecks)
 	}
 

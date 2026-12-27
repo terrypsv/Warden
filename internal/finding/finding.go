@@ -182,7 +182,7 @@ func (r *Report) WriteFile(path string) error {
 	if info, err := os.Stat(path); err == nil && !info.Mode().IsRegular() {
 		f, err := os.OpenFile(path, os.O_WRONLY, 0) // #nosec G304 -- le chemin vient de l'operateur, avec ses propres droits
 		if err != nil {
-			return fmt.Errorf("open report: %w", err)
+			return fmt.Errorf("ouverture du rapport : %w", err)
 		}
 		return r.writeAndClose(f)
 	}
@@ -193,7 +193,7 @@ func (r *Report) WriteFile(path string) error {
 	}
 	f, err := os.CreateTemp(filepath.Dir(path), ".warden-*.tmp") // cree en 0600
 	if err != nil {
-		return fmt.Errorf("create report: %w", err)
+		return fmt.Errorf("création du rapport : %w", err)
 	}
 	if err := r.writeAndClose(f); err != nil {
 		_ = os.Remove(f.Name())
@@ -201,7 +201,7 @@ func (r *Report) WriteFile(path string) error {
 	}
 	if err := os.Rename(f.Name(), path); err != nil {
 		_ = os.Remove(f.Name())
-		return fmt.Errorf("replace report: %w", err)
+		return fmt.Errorf("remplacement du rapport : %w", err)
 	}
 	return nil
 }
@@ -209,10 +209,10 @@ func (r *Report) WriteFile(path string) error {
 func (r *Report) writeAndClose(f *os.File) error {
 	if err := r.WriteJSON(f); err != nil {
 		_ = f.Close()
-		return fmt.Errorf("write report: %w", err)
+		return fmt.Errorf("écriture du rapport : %w", err)
 	}
 	if err := f.Close(); err != nil {
-		return fmt.Errorf("write report: %w", err)
+		return fmt.Errorf("écriture du rapport : %w", err)
 	}
 	return nil
 }

@@ -1,0 +1,24 @@
+1 service hors registre depuis usine, 134 ports balayés par zone
+
+usine --:-- bureau
+  tcp/22   :  hors registre      SSH-2.0-OpenSSH_9.6
+  tcp/80   :  déclaré, autorisé
+  tcp/443  :  écouteur Warden
+
+usine --:-- serveurs
+  tcp/5432  :  déclaré, interdit
+
+À relire puis à ajouter sous flows dans la matrice
+
+# Fragment généré par warden discover, à relire avant intégration.
+# L'action deny est un défaut prudent. Vous seul savez si ces flux sont
+# légitimes.
+  - from: usine
+    to: bureau
+    proto: tcp
+    ports: [22]
+    action: deny
+    comment: détecté par warden discover, action à valider
+
+Warden dev, mesure 9f2c1a4e7b8d0356 du 2026-11-05 à 14:02
+Rapport "decouverte.json"

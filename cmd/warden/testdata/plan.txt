@@ -1,0 +1,34 @@
+29 passages à contrôler depuis lan, 2 déclarés et 27 par défaut
+
+lan --:-- dmz   10.10.20.50
+  icmp      :  autorisé  déclaré
+  tcp/22    :  autorisé  déclaré
+  tcp/80    |  interdit  par défaut
+  tcp/88    |  interdit  par défaut
+  tcp/135   |  interdit  par défaut
+  tcp/139   |  interdit  par défaut
+  tcp/389   |  interdit  par défaut
+  tcp/443   |  interdit  par défaut
+  tcp/445   |  interdit  par défaut
+  tcp/464   |  interdit  par défaut
+  tcp/3268  |  interdit  par défaut
+  tcp/3269  |  interdit  par défaut
+  tcp/3389  |  interdit  par défaut
+  tcp/5985  |  interdit  par défaut
+  tcp/8080  |  interdit  par défaut
+
+lan --|-- red   10.10.30.50
+  tcp/22    |  interdit  par défaut
+  tcp/80    |  interdit  par défaut
+  tcp/88    |  interdit  par défaut
+  tcp/135   |  interdit  par défaut
+  tcp/139   |  interdit  par défaut
+  tcp/389   |  interdit  par défaut
+  tcp/443   |  interdit  par défaut
+  tcp/445   |  interdit  par défaut
+  tcp/464   |  interdit  par défaut
+  tcp/3268  |  interdit  par défaut
+  tcp/3269  |  interdit  par défaut
+  tcp/3389  |  interdit  par défaut
+  tcp/5985  |  interdit  par défaut
+  tcp/8080  |  interdit  par défaut

@@ -1,0 +1,398 @@
+// Copyright (c) 2026 Terry PASSAVE. Tous droits réservés.
+
+package main
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"io"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/terrypsv/Warden/internal/console"
+	"github.com/terrypsv/Warden/internal/discover"
+	"github.com/terrypsv/Warden/internal/finding"
+	"github.com/terrypsv/Warden/internal/matrix"
+	"github.com/terrypsv/Warden/internal/probe"
+	"github.com/terrypsv/Warden/internal/verify"
+)
+
+// counted reports every probe to the progress line.
+type counted struct {
+	probe.Prober
+	progress *console.Progress
+}
+
+func (c counted) Check(ctx context.Context, host, proto string, port int) probe.Result {
+	defer c.progress.Step()
+	return c.Prober.Check(ctx, host, proto, port)
+}
+
+var severityNames = map[finding.Severity]string{
+	finding.SeverityCritical: "critique",
+	finding.SeverityHigh:     "élevée",
+	finding.SeverityMedium:   "moyenne",
+	finding.SeverityLow:      "faible",
+	finding.SeverityInfo:     "info",
+}
+
+// Display order, the worst first.
+var (
+	statusOrder = []finding.Status{
+		finding.StatusFail, finding.StatusReview, finding.StatusError, finding.StatusSkipped,
+	}
+	severityOrder = []finding.Severity{
+		finding.SeverityCritical, finding.SeverityHigh, finding.SeverityMedium, finding.SeverityLow, finding.SeverityInfo,
+	}
+)
+
+// crossing is one flow finding, read back for display.
+type crossing struct {
+	finding.Finding
+	to, service, proto string
+	port               int
+}
+
+// frontier gathers the crossings towards one zone.
+type frontier struct {
+	zone                          string
+	total                         int
+	leaks, cuts, doubts, unjudged int
+	gaps                          []crossing
+}
+
+func (f frontier) barrier() console.Barrier {
+	switch {
+	case f.leaks > 0:
+		return console.Open
+	case f.doubts+f.unjudged > 0:
+		return console.Doubtful
+	default:
+		return console.Closed
+	}
+}
+
+func readCrossing(f finding.Finding, from string) (crossing, bool) {
+	rest, ok := strings.CutPrefix(f.Target.Identifier, from+"->")
+	i := strings.LastIndex(rest, ":")
+	if f.Target.Type != "flow" || !ok || i < 0 {
+		return crossing{}, false
+	}
+	c := crossing{Finding: f, to: rest[:i], service: rest[i+1:]}
+	proto, port, _ := strings.Cut(c.service, "/")
+	c.proto = proto
+	c.port, _ = strconv.Atoi(port) // icmp has none, zero is right
+	return c, true
+}
+
+// frontiers sorts the borders with the most serious first, then by name.
+func frontiers(report *finding.Report, from string) []frontier {
+	byZone := map[string]*frontier{}
+	for _, f := range report.Findings {
+		c, ok := readCrossing(f, from)
+		if !ok {
+			continue
+		}
+		b := byZone[c.to]
+		if b == nil {
+			b = &frontier{zone: c.to}
+			byZone[c.to] = b
+		}
+		b.total++
+		switch {
+		case f.Status == finding.StatusFail && f.Expected == string(matrix.ActionDeny):
+			b.leaks++
+		case f.Status == finding.StatusFail:
+			b.cuts++
+		case f.Status == finding.StatusReview:
+			b.doubts++
+		case f.Status == finding.StatusError, f.Status == finding.StatusSkipped:
+			b.unjudged++
+		default:
+			continue
+		}
+		b.gaps = append(b.gaps, c)
+	}
+	out := make([]frontier, 0, len(byZone))
+	for _, b := range byZone {
+		slices.SortStableFunc(b.gaps, func(x, y crossing) int {
+			return cmp.Or(
+				cmp.Compare(slices.Index(statusOrder, x.Status), slices.Index(statusOrder, y.Status)),
+				cmp.Compare(slices.Index(severityOrder, x.Severity), slices.Index(severityOrder, y.Severity)),
+				strings.Compare(x.proto, y.proto),
+				cmp.Compare(x.port, y.port))
+		})
+		out = append(out, *b)
+	}
+	slices.SortFunc(out, func(x, y frontier) int {
+		return cmp.Or(
+			cmp.Compare(y.leaks, x.leaks), cmp.Compare(y.cuts, x.cuts),
+			cmp.Compare(y.doubts, x.doubts), strings.Compare(x.zone, y.zone))
+	})
+	return out
+}
+
+// tally words the gaps of a border or of a whole run.
+func tally(leaks, cuts, doubts, unjudged int) string {
+	var parts []string
+	add := func(n int, one, many string) {
+		if n > 0 {
+			parts = append(parts, console.Count(n, one, many))
+		}
+	}
+	add(leaks, "fuite", "fuites")
+	add(cuts, "flux coupé", "flux coupés")
+	add(doubts, "doute", "doutes")
+	add(unjudged, "non jugé", "non jugés")
+	if len(parts) == 0 {
+		return "aucun écart"
+	}
+	return strings.Join(parts, ", ")
+}
+
+func (a *app) showVerify(report *finding.Report, from string, listenerRequested bool, out string) {
+	s := a.style
+	borders := frontiers(report, from)
+	strict := map[string]bool{}
+	for _, zone := range verify.StrictZones(report) {
+		strict[zone] = true
+	}
+
+	var leaks, cuts, doubts, unjudged, total int
+	for _, b := range borders {
+		leaks, cuts, doubts, unjudged, total = leaks+b.leaks, cuts+b.cuts, doubts+b.doubts, unjudged+b.unjudged, total+b.total
+	}
+	verdict := tally(leaks, cuts, doubts, unjudged)
+	verdict = strings.ToUpper(verdict[:1]) + verdict[1:]
+	switch {
+	case leaks+cuts > 0:
+		verdict = s.Alert(s.Bold(verdict))
+	case doubts+unjudged > 0:
+		verdict = s.Doubt(s.Bold(verdict))
+	default:
+		verdict = s.Bold(verdict)
+	}
+	fmt.Fprintf(a.out, "%s sur %s depuis %s\n", verdict,
+		console.Count(total, "passage", "passages"), from)
+
+	for _, b := range borders {
+		mode := "sans écouteur"
+		switch {
+		case listenerRequested && strict[b.zone]:
+			mode = "écouteur confirmé"
+		case listenerRequested:
+			mode = "écouteur non confirmé"
+		}
+		fmt.Fprintf(a.out, "\n%s   %s\n", s.Bold(s.Border(from, b.barrier(), b.zone)),
+			s.Dim(fmt.Sprintf("%s sur %d, %s", tally(b.leaks, b.cuts, b.doubts, b.unjudged), b.total, mode)))
+		s.Table(a.out, "  ", a.gapRows(b.gaps))
+	}
+
+	for _, f := range report.Findings {
+		if f.Target.Type == "zone" && f.Severity != finding.SeverityInfo {
+			fmt.Fprintf(a.out, "\n%s\n  sonde en %s, écouteur en %s\n", s.Doubt(f.Title), f.Expected, f.Observed)
+		}
+	}
+	if doubts > 0 && !listenerRequested {
+		fmt.Fprintf(a.out, "\nSuite  lancer warden listen dans la zone cible, puis warden verify -listener\n")
+	}
+	a.footer(report, out)
+}
+
+func (a *app) gapRows(gaps []crossing) [][]console.Cell {
+	s := a.style
+	rows := make([][]console.Cell, 0, len(gaps))
+	for _, c := range gaps {
+		observed, detail, _ := strings.Cut(c.Observed, " (")
+		detail = strings.TrimSuffix(detail, ")")
+		bar, state, paint := console.Closed, "fermé", s.Alert
+		switch probe.Outcome(observed) {
+		case probe.OutcomeOpen:
+			bar, state = console.Open, "ouvert"
+		case probe.OutcomeRefused:
+			bar, state, detail = console.Doubtful, "rejeté", "RST reçu"
+		case probe.OutcomeFiltered:
+			detail = "aucune réponse"
+		case probe.OutcomeSkipped:
+			bar, state, detail = console.Doubtful, "non mesuré", "agent récepteur nécessaire"
+		default:
+			bar, state = console.Doubtful, "en erreur"
+		}
+		if c.Status != finding.StatusFail {
+			paint = s.Doubt
+		}
+		intent := "interdit"
+		if c.Expected == string(matrix.ActionAllow) {
+			intent = "autorisé"
+		}
+		rows = append(rows, []console.Cell{
+			{Text: c.service}, {Text: s.Bar(bar), Paint: paint}, {Text: state, Paint: paint},
+			{Text: intent}, {Text: severityNames[c.Severity]}, {Text: detail, Paint: s.Dim},
+		})
+	}
+	return rows
+}
+
+func (a *app) footer(report *finding.Report, out string) {
+	fmt.Fprintf(a.out, "\n%s\n", a.style.Dim(fmt.Sprintf("Warden %s, mesure %s du %s",
+		version, report.Run.ID, report.Run.StartedAt.Local().Format("2006-01-02 à 15:04"))))
+	if out != "" {
+		fmt.Fprintf(a.out, "%s\n", a.style.Dim(fmt.Sprintf("Rapport %q", out)))
+	}
+}
+
+func (a *app) showPlan(cases []matrix.Case, from string) {
+	s := a.style
+	declared := 0
+	byZone := map[string][]matrix.Case{}
+	var zones []string
+	for _, c := range cases {
+		if c.Declared {
+			declared++
+		}
+		if byZone[c.To.Name] == nil {
+			zones = append(zones, c.To.Name)
+		}
+		byZone[c.To.Name] = append(byZone[c.To.Name], c)
+	}
+	slices.Sort(zones)
+	fmt.Fprintf(a.out, "%s depuis %s, %s et %d par défaut\n",
+		s.Bold(console.Count(len(cases), "passage à contrôler", "passages à contrôler")), from,
+		console.Count(declared, "déclaré", "déclarés"), len(cases)-declared)
+
+	for _, zone := range zones {
+		list := byZone[zone]
+		slices.SortStableFunc(list, func(x, y matrix.Case) int {
+			return cmp.Or(strings.Compare(string(x.Proto), string(y.Proto)), cmp.Compare(x.Port, y.Port))
+		})
+		barrier := console.Closed
+		rows := make([][]console.Cell, 0, len(list))
+		for _, c := range list {
+			bar, intent, origin := console.Closed, "interdit", "par défaut"
+			if c.Expected == matrix.ActionAllow {
+				bar, intent, barrier = console.Open, "autorisé", console.Open
+			}
+			if c.Declared {
+				origin = "déclaré"
+			}
+			service := string(c.Proto)
+			if c.Proto != matrix.ProtoICMP {
+				service += "/" + strconv.Itoa(c.Port)
+			}
+			rows = append(rows, []console.Cell{
+				{Text: service}, {Text: s.Bar(bar)}, {Text: intent}, {Text: origin, Paint: s.Dim},
+			})
+		}
+		fmt.Fprintf(a.out, "\n%s   %s\n", s.Bold(s.Border(from, barrier, zone)), s.Dim(list[0].To.Probe))
+		s.Table(a.out, "  ", rows)
+	}
+}
+
+func (a *app) showPreflight(statuses []verify.ZoneStatus, from string) (missing int) {
+	s := a.style
+	rows := make([][]console.Cell, 0, len(statuses))
+	drift := false
+	for _, st := range statuses {
+		row := []console.Cell{{Text: st.Zone}, {Text: "écouteur confirmé"}, {Text: "tcp/" + strconv.Itoa(st.Port)}}
+		switch {
+		case !st.Confirmed:
+			missing++
+			row = []console.Cell{{Text: st.Zone}, {Text: "sans réponse", Paint: s.Doubt},
+				{Text: console.Count(st.Tried, "port essayé", "ports essayés")}}
+		case st.Version == "":
+			row = append(row, console.Cell{Text: "version inconnue", Paint: s.Doubt})
+		case st.Version != version:
+			drift = true
+			row = append(row, console.Cell{Text: "version " + st.Version, Paint: s.Doubt})
+		default:
+			row = append(row, console.Cell{Text: "version " + st.Version, Paint: s.Dim})
+		}
+		rows = append(rows, row)
+	}
+	ready := len(statuses) - missing
+	verdict := fmt.Sprintf("%s sur %d", console.Count(ready, "zone prête", "zones prêtes"), len(statuses))
+	if missing > 0 {
+		verdict = s.Doubt(s.Bold(verdict))
+	} else {
+		verdict = s.Bold(verdict)
+	}
+	fmt.Fprintf(a.out, "%s pour le mode strict depuis %s\n\n", verdict, from)
+	s.Table(a.out, "  ", rows)
+	if drift {
+		fmt.Fprintf(a.out, "\nLa sonde est en version %s. Installer la même version des deux côtés.\n", version)
+	}
+	if missing > 0 {
+		fmt.Fprintln(a.out, "\nUne zone sans réponse est mesurée sans preuve d'écouteur. C'est normal\nquand le pare-feu bloque tous ses ports.")
+	}
+	return missing
+}
+
+func (a *app) showDiscover(services []discover.Service, from string, swept int, report *finding.Report, out string) {
+	s := a.style
+	undeclared := len(discover.Undeclared(services))
+	ports := console.Count(swept, "port balayé", "ports balayés") + " par zone"
+	if undeclared == 0 {
+		fmt.Fprintf(a.out, "%s depuis %s, %s\n", s.Bold("Aucun service hors registre"), from, ports)
+	} else {
+		fmt.Fprintf(a.out, "%s depuis %s, %s\n",
+			s.Doubt(s.Bold(console.Count(undeclared, "service hors registre", "services hors registre"))), from, ports)
+	}
+
+	for start := 0; start < len(services); {
+		end := start
+		for end < len(services) && services[end].Zone == services[start].Zone {
+			end++
+		}
+		rows := make([][]console.Cell, 0, end-start)
+		for _, svc := range services[start:end] {
+			row := []console.Cell{{Text: "tcp/" + strconv.Itoa(svc.Port)}, {Text: s.Bar(console.Open)}}
+			switch {
+			case svc.ListenerConfirmed:
+				row = append(row, console.Cell{Text: "écouteur Warden", Paint: s.Dim})
+			case svc.Declared && svc.Action == matrix.ActionAllow:
+				row = append(row, console.Cell{Text: "déclaré, autorisé"})
+			case svc.Declared:
+				row = append(row, console.Cell{Text: "déclaré, interdit", Paint: s.Alert})
+			default:
+				row = append(row, console.Cell{Text: "hors registre", Paint: s.Doubt}, console.Cell{Text: svc.Banner, Paint: s.Dim})
+			}
+			rows = append(rows, row)
+		}
+		fmt.Fprintf(a.out, "\n%s\n", s.Bold(s.Border(from, console.Open, services[start].Zone)))
+		s.Table(a.out, "  ", rows)
+		start = end
+	}
+
+	if fragment := discover.YAMLSuggestion(services, from); fragment != "" {
+		fmt.Fprintf(a.out, "\nÀ relire puis à ajouter sous flows dans la matrice\n\n%s", fragment)
+	}
+	a.footer(report, out)
+}
+
+func usage(w io.Writer) {
+	fmt.Fprint(w, `Warden vérifie que les zones d'un réseau sont cloisonnées comme déclaré.
+
+  warden validate   contrôler la matrice
+  warden plan       lister les passages qui seront sondés
+  warden listen     ouvrir des écouteurs dans une zone cible
+  warden preflight  vérifier que les écouteurs répondent
+  warden verify     mesurer et comparer à la matrice
+  warden discover   chercher les services absents de la matrice
+
+Exemples
+  warden verify -matrix zones.yaml -from red -out rapport.json
+  warden discover -matrix zones.yaml -from red -to dmz
+
+Mesure stricte, avec un écouteur dans chaque zone cible
+  warden listen -token campagne7 -duration 10m
+  warden preflight -matrix zones.yaml -from red -token campagne7
+  warden verify -matrix zones.yaml -from red -listener -token campagne7
+
+Codes de sortie
+  0 conforme, 1 usage, 2 erreur d'exécution, 3 écarts trouvés, 130 interrompu
+
+Options d'une commande : warden verify -h
+`)
+}

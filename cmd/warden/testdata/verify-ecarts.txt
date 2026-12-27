@@ -1,0 +1,18 @@
+3 fuites, 1 flux coupé, 1 doute, 1 non jugé sur 7 passages depuis usine
+
+usine --:-- bureau   3 fuites, 1 flux coupé sur 4, sans écouteur
+  tcp/22    :  ouvert  interdit  critique  écouteur Warden
+  tcp/3389  :  ouvert  interdit  critique  service tiers
+  tcp/8080  :  ouvert  interdit  élevée    service tiers
+  tcp/443   |  fermé   autorisé  moyenne   aucune réponse
+
+usine --?-- invités   1 doute, 1 non jugé sur 2, sans écouteur
+  tcp/445  ?  rejeté      interdit  moyenne  RST reçu
+  udp/53   ?  non mesuré  autorisé  info     agent récepteur nécessaire
+
+usine --|-- serveurs   aucun écart sur 1, sans écouteur
+
+Suite  lancer warden listen dans la zone cible, puis warden verify -listener
+
+Warden dev, mesure 9f2c1a4e7b8d0356 du 2026-11-05 à 14:02
+Rapport "rapport.json"

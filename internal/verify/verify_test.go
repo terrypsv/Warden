@@ -206,7 +206,7 @@ func TestFilteredMeansCompliantDenyAndBrokenAllow(t *testing.T) {
 
 func TestObservedDistinguishesListenerFromService(t *testing.T) {
 	_, got := run(t, confirmedProber("1.2.3"), true)
-	if got["red->lan:tcp/80"].Observed != "open (ecouteur warden)" {
+	if got["red->lan:tcp/80"].Observed != "open (écouteur Warden)" {
 		t.Errorf("observed = %q", got["red->lan:tcp/80"].Observed)
 	}
 
