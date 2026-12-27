@@ -21,6 +21,10 @@ zones:
     probe: 10.10.10.50
     note: zone bleue, poste d'administration et DC Samba
 
+  # witness: port qui doit répondre quand un flux l'autorise. Il prouve que la
+  # cible est allumée, sans quoi son silence ne prouve pas un blocage.
+  # attested: "vérifiée sur la console le ..." pour une zone sans aucun port
+  # joignable, la phrase est recopiée dans le rapport.
   - name: dmz
     cidr: 10.10.20.0/24
     probe: 10.10.20.50

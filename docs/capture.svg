@@ -1,10 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 686 332" width="686" height="332" role="img" aria-label="Sortie de warden verify">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 686 472" width="686" height="472" role="img" aria-label="Sortie de warden verify">
 <!-- Copyright (c) 2026 Terry PASSAVE. Tous droits réservés. -->
-<rect width="686" height="332" rx="6" fill="#14181d"/>
+<rect width="686" height="472" rx="6" fill="#14181d"/>
 <g font-family="Cascadia Mono, Consolas, Menlo, DejaVu Sans Mono, monospace" font-size="14">
 <text x="24.0" y="44" fill="#d6dbe1" textLength="386.4" xml:space="preserve">$ warden verify -matrix zones.yaml -from usine</text>
-<text x="24.0" y="84" fill="#e5695e" font-weight="700" textLength="142.8" xml:space="preserve">2 fuites, 1 doute</text>
-<text x="166.8" y="84" fill="#d6dbe1" textLength="235.2" xml:space="preserve"> sur 8 passages depuis usine</text>
+<text x="24.0" y="84" fill="#e5695e" font-weight="700" textLength="151.2" xml:space="preserve">2 fuites, 5 doutes</text>
+<text x="175.2" y="84" fill="#d6dbe1" textLength="243.6" xml:space="preserve"> sur 12 passages depuis usine</text>
 <text x="24.0" y="124" fill="#d6dbe1" font-weight="700" textLength="151.2" xml:space="preserve">usine ──╏── bureau</text>
 <text x="200.4" y="124" fill="#8b949e" textLength="319.2" xml:space="preserve">2 fuites, 1 doute sur 4, sans écouteur</text>
 <text x="24.0" y="144" fill="#d6dbe1" textLength="100.8" xml:space="preserve">  tcp/5432  </text>
@@ -22,9 +22,15 @@
 <text x="150.0" y="184" fill="#d9a441" textLength="50.4" xml:space="preserve">rejeté</text>
 <text x="200.4" y="184" fill="#d6dbe1" textLength="184.8" xml:space="preserve">  interdit  moyenne   </text>
 <text x="385.2" y="184" fill="#8b949e" textLength="67.2" xml:space="preserve">RST reçu</text>
-<text x="24.0" y="224" fill="#d6dbe1" font-weight="700" textLength="168.0" xml:space="preserve">usine ──┃── serveurs</text>
-<text x="217.2" y="224" fill="#8b949e" textLength="268.8" xml:space="preserve">aucun écart sur 4, sans écouteur</text>
-<text x="24.0" y="264" fill="#d6dbe1" textLength="638.4" xml:space="preserve">Suite  lancer warden listen dans la zone cible, puis warden verify -listener</text>
-<text x="24.0" y="304" fill="#8b949e" textLength="495.6" xml:space="preserve">Warden 1.4.0, mesure 7f08e2d4376b1df3 du 2026-12-27 à 00:21</text>
+<text x="24.0" y="224" fill="#d6dbe1" font-weight="700" textLength="159.6" xml:space="preserve">usine ──?── invités</text>
+<text x="208.8" y="224" fill="#8b949e" textLength="243.6" xml:space="preserve">4 doutes sur 4, sans écouteur</text>
+<text x="40.8" y="244" fill="#d9a441" textLength="445.2" xml:space="preserve">4 passages silencieux, la cible est peut-être éteinte</text>
+<text x="40.8" y="264" fill="#8b949e" textLength="184.8" xml:space="preserve">aucun port n&#x27;a répondu</text>
+<text x="24.0" y="304" fill="#d6dbe1" font-weight="700" textLength="168.0" xml:space="preserve">usine ──┃── serveurs</text>
+<text x="217.2" y="304" fill="#8b949e" textLength="268.8" xml:space="preserve">aucun écart sur 4, sans écouteur</text>
+<text x="40.8" y="324" fill="#8b949e" textLength="470.4" xml:space="preserve">cible vivante sur attestation, sans preuve par la mesure</text>
+<text x="24.0" y="364" fill="#d6dbe1" textLength="630.0" xml:space="preserve">Suite  vérifier la cible, puis déclarer witness ou attested dans la matrice</text>
+<text x="24.0" y="404" fill="#d6dbe1" textLength="638.4" xml:space="preserve">Suite  lancer warden listen dans la zone cible, puis warden verify -listener</text>
+<text x="24.0" y="444" fill="#8b949e" textLength="495.6" xml:space="preserve">Warden 1.5.0, mesure a463d777b2cc26fa du 2026-12-27 à 11:09</text>
 </g>
 </svg>

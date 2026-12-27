@@ -24,6 +24,24 @@ func TestParseRejectsAmbiguousDocuments(t *testing.T) {
 	}
 }
 
+func TestSignsOfLifeAreValidated(t *testing.T) {
+	const base = "version: 1\ndefault: deny\nzones:\n  - {name: a, cidr: 10.0.0.0/24, probe: 10.0.0.1}\n" +
+		"  - {name: b, cidr: 10.0.1.0/24, probe: 10.0.1.1, %s}\nflows:\n  - {from: a, to: b, proto: tcp, ports: [443], action: allow}\n"
+	for extra, valid := range map[string]bool{
+		"witness: 443":                          true,
+		"witness: 22":                           false, // aucun flux autorisé n'y mène
+		"witness: -1":                           false,
+		"witness: 70000":                        false,
+		"attested: vue allumée":                 true,
+		`attested: "a\nb"`:                      false,
+		"attested: " + strings.Repeat("x", 201): false,
+	} {
+		if _, err := Parse([]byte(fmt.Sprintf(base, extra))); (err == nil) != valid {
+			t.Errorf("%.40s: err = %v", extra, err)
+		}
+	}
+}
+
 func TestLoadRejectsOversizedFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "matrice.yaml")
 	if err := os.WriteFile(path, []byte(validYAML+strings.Repeat("#", maxFileSize)), 0o600); err != nil {

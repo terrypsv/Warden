@@ -5,6 +5,7 @@ package verify
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/terrypsv/Warden/internal/finding"
@@ -192,15 +193,15 @@ func TestOpenOnDeniedFlowIsCriticalLeak(t *testing.T) {
 	}
 }
 
-func TestFilteredMeansCompliantDenyAndBrokenAllow(t *testing.T) {
+// Le flux interdit et silencieux est couvert par alive_test.go.
+func TestFilteredMeansBrokenAllow(t *testing.T) {
 	_, got := run(t, fakeProber{fallback: probe.Result{Outcome: probe.OutcomeFiltered}}, false)
-
-	if s := got["red->lan:tcp/445"].Status; s != finding.StatusPass {
-		t.Errorf("flux interdit bloque: status = %q, want pass", s)
-	}
 	broken := got["red->lan:tcp/80"]
 	if broken.Status != finding.StatusFail || broken.Severity != finding.SeverityMedium {
 		t.Errorf("flux autorise bloque: %q / %q, want fail / medium", broken.Status, broken.Severity)
+	}
+	if !strings.Contains(broken.Remediation, "allumée") {
+		t.Errorf("remédiation = %q, elle doit parler de la cible avant le pare-feu", broken.Remediation)
 	}
 }
 

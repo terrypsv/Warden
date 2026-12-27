@@ -77,6 +77,19 @@ func TestShowVerify(t *testing.T) {
 	leaking.Run.Context["strict_zones"] = "bureau"
 	golden(t, "verify-strict", func(a *app) { a.showVerify(leaking, "usine", true, "") })
 
+	quiet := func(id, target string, status finding.Status, reason string) finding.Finding {
+		f := flow(id, status, finding.SeverityLow, target, "deny", "filtered (dial tcp4: i/o timeout)")
+		f.Evidence = []finding.Evidence{{Type: verify.LivenessEvidence, Data: reason}}
+		return f
+	}
+	silent := fixedReport(
+		quiet("1", "usine->bureau:tcp/22", finding.StatusReview, "tcp/443 ne répondait plus après la mesure"),
+		quiet("2", "usine->bureau:tcp/445", finding.StatusReview, "tcp/443 ne répondait plus après la mesure"),
+		quiet("3", "usine->serveurs:tcp/22", finding.StatusPass, "attestation"),
+	)
+	silent.Run.Context["attested_zones"] = "serveurs"
+	golden(t, "verify-silence", func(a *app) { a.showVerify(silent, "usine", false, "") })
+
 	clean := fixedReport(flow("1", finding.StatusPass, finding.SeverityInfo, "usine->bureau:tcp/22", "deny", "filtered (x)"))
 	golden(t, "verify-conforme", func(a *app) { a.showVerify(clean, "usine", false, "") })
 }

@@ -236,6 +236,38 @@ Trois réponses possibles à un SYN, et une seule signifie "bloqué" :
 Un RST veut dire que le paquet est arrivé quelque part. Le compter comme
 "bloqué" est l'erreur classique : elle masque de vraies fuites.
 
+## Une cible éteinte ressemble à une cible bloquée
+
+Une machine éteinte ne répond à rien, exactement comme un pare-feu qui bloque
+tout. Warden ne compte donc un silence comme un blocage que si la cible a donné
+un signe de vie, c'est-à-dire un port ouvert. Un RST ne suffit pas, un pare-feu
+peut l'envoyer à la place d'une machine éteinte.
+
+- **Rien à configurer** quand un flux autorisé répond. Warden revérifie ce port
+  après la mesure, pour voir une cible tombée en cours de route.
+- **`witness`** désigne un port témoin, contrôlé avant et après. Il doit être
+  autorisé par un flux de la matrice. Depuis une zone qui n'a pas le droit de le
+  joindre, il est ignoré.
+- **`attested`** sert aux zones si isolées qu'aucun port ne peut répondre.
+  L'opérateur écrit comment il a vérifié la cible. La phrase est recopiée dans
+  le rapport, et l'affichage dit que la preuve ne vient pas de la mesure.
+
+```yaml
+zones:
+  - name: dmz
+    cidr: 10.10.20.0/24
+    probe: 10.10.20.50
+    witness: 443
+  - name: coffre
+    cidr: 10.10.40.0/24
+    probe: 10.10.40.10
+    attested: allumée, vérifiée sur la console le 2026-11-05
+```
+
+Sans aucun de ces signes, les flux interdits et silencieux passent en `review`.
+Le code de sortie reste 0, comme pour tout doute. Une adresse vers laquelle la
+machine de la sonde n'a pas de route donne `error`, rien n'a quitté la machine.
+
 ## Les deux modes
 
 **Strict est le mode de mesure. Blind est un mode de reconnaissance.**

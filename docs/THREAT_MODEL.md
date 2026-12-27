@@ -102,11 +102,15 @@ suit les droits du fichier vers lequel on la redirige.
 | Aucune sonde n'aboutit | Code 2, jamais « conforme » |
 | Une partie des sondes échoue | Statut `error`, compté et affiché |
 | Machine mal placée ou présente dans plusieurs zones | Refus de mesurer |
+| Cible sans aucun port ouvert, ni attestation | `review`, le silence ne prouve rien |
+| Cible perdue pendant la mesure | `review` |
+| Aucune route depuis la machine de la sonde | `error` |
 
-**Limite assumée.** Un silence est lu comme un blocage. Une adresse de sonde
-éteinte ou sans route rend donc `pass` sur ses flux interdits. Une zone dont
-aucun contrôle n'est ouvert n'est pas prouvée joignable, et le mode strict la
-signale comme non confirmée.
+**Limite assumée.** Une attestation (`attested`) vaut ce que vaut la parole de
+l'opérateur. Elle est recopiée dans le rapport, avec la liste des zones
+concernées dans `run.context.attested_zones`. Le signe de vie est pris avant ou
+pendant la mesure, puis après. Une cible éteinte puis rallumée entre les deux ne
+se voit pas.
 
 ### Le contournement, `-no-locality-check`
 

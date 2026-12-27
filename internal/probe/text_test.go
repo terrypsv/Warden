@@ -86,6 +86,21 @@ type localised struct{ code syscall.Errno }
 func (localised) Error() string   { return "l'ordinateur cible l'a expressément refusée" }
 func (l localised) Unwrap() error { return l.code }
 
+// Le bouclage a toujours une route. L'absence de route dépend de la machine:
+// le test la cherche sur une adresse IPv6 globale, et saute s'il y en a une.
+func TestMissingRouteIsAnError(t *testing.T) {
+	if !hasRoute("127.0.0.1") {
+		t.Error("le bouclage a une route")
+	}
+	const host = "2001:db8::1" // réservée à la documentation
+	if hasRoute(host) {
+		t.Skip("cette machine a une route IPv6 globale")
+	}
+	if res := (TCPProber{Timeout: time.Second}).Check(context.Background(), host, "tcp", 443); res.Outcome != OutcomeError {
+		t.Errorf("résultat = %+v, attendu error", res)
+	}
+}
+
 func FuzzBanner(f *testing.F) {
 	for _, seed := range []string{
 		"", "WARDEN/1 ", "WARDEN/1 abc", "WARDEN/1 abc 1.3.0", "WARDEN/1  abc\t1", "WARDEN/0 abc",

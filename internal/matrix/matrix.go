@@ -13,6 +13,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -81,6 +82,12 @@ type Zone struct {
 	Probe  string `yaml:"probe"`
 	Family Family `yaml:"family"`
 	Note   string `yaml:"note"`
+	// Witness is a TCP port of the probe address that must answer whenever
+	// the matrix allows it, proving that the target is up.
+	Witness int `yaml:"witness"`
+	// Attested is the operator's word that the target is up, for a zone so
+	// isolated that no port can prove it. It is copied into the report.
+	Attested string `yaml:"attested"`
 }
 
 // Network returns the dial network for TCP probes toward this zone.
@@ -206,6 +213,10 @@ func (m *Matrix) Validate() error {
 		}
 	}
 
+	if err := m.validateLife(); err != nil {
+		return err
+	}
+
 	for _, p := range m.SweepPorts {
 		if p < 1 || p > 65535 {
 			return fmt.Errorf("sweep_ports, port hors plage %d", p)
@@ -250,6 +261,31 @@ func (m *Matrix) Validate() error {
 				return fmt.Errorf("flux %d, %s est déclaré plusieurs fois", i, k)
 			}
 			seenKey[k] = true
+		}
+	}
+	return nil
+}
+
+// maxAttested keeps an attestation to a sentence.
+const maxAttested = 200
+
+// validateLife checks the two ways of proving that a target is up. A witness
+// no flow allows would never answer, and would turn every verdict into doubt.
+func (m *Matrix) validateLife() error {
+	for _, z := range m.Zones {
+		if len(z.Attested) > maxAttested || strings.ContainsFunc(z.Attested, func(r rune) bool { return !unicode.IsPrint(r) }) {
+			return fmt.Errorf("zone %q, attested attend une phrase de %d octets au plus, sans retour à la ligne", z.Name, maxAttested)
+		}
+		if z.Witness == 0 {
+			continue
+		}
+		if z.Witness < 0 || z.Witness > 65535 {
+			return fmt.Errorf("zone %q, witness hors plage %d", z.Name, z.Witness)
+		}
+		if !slices.ContainsFunc(m.Flows, func(f Flow) bool {
+			return f.To == z.Name && f.Proto == ProtoTCP && f.Action == ActionAllow && slices.Contains(f.Ports, z.Witness)
+		}) {
+			return fmt.Errorf("zone %q, aucun flux autorisé ne mène au témoin tcp/%d", z.Name, z.Witness)
 		}
 	}
 	return nil

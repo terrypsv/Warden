@@ -1,5 +1,31 @@
 # Journal des versions
 
+## 1.5.0 - 2026-12-27
+
+### Corrigé
+
+- **Une cible éteinte ne passe plus pour une cible bloquée.** Le silence d'un
+  flux interdit donnait `pass` même quand rien ne prouvait que la machine était
+  allumée. Il donne maintenant `review`, sauf si un port de la cible a répondu
+  pendant et après la mesure. Un rapport antérieur dont une zone n'avait aucun
+  port ouvert ne prouve pas son cloisonnement.
+- Une adresse sans route depuis la machine de la sonde donne `error`, elle
+  comptait comme un blocage.
+
+### Ajouté
+
+- `witness`, un port témoin par zone, contrôlé avant et après la mesure.
+- `attested`, l'attestation de l'opérateur pour une zone totalement isolée,
+  recopiée dans le rapport.
+- `proven_zones`, `attested_zones` et `unproven_zones` dans le contexte du
+  rapport, et une preuve de type `liveness` sur chaque flux silencieux.
+
+### À prévoir
+
+- Une zone entièrement bloquée passe de `pass` à `review` tant qu'elle n'a pas
+  d'attestation. Le code de sortie ne change pas, le compte `review` de `-brief`
+  augmente.
+
 ## 1.4.0 - 2026-12-27
 
 ### Corrigé
@@ -77,5 +103,6 @@ Cette version ferme la phase 1 de la feuille de route, un outil fiable et sûr.
 - Actions épinglées par empreinte de commit, suivies chaque mois.
 - La publication compile avec la version de Go déclarée par le module.
 
+[1.5.0](https://github.com/terrypsv/Warden/compare/v1.4.0...v1.5.0)
 [1.4.0](https://github.com/terrypsv/Warden/compare/v1.3.0...v1.4.0)
 [1.3.0](https://github.com/terrypsv/Warden/compare/v1.2.1...v1.3.0)

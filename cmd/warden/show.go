@@ -61,6 +61,9 @@ type frontier struct {
 	total                         int
 	leaks, cuts, doubts, unjudged int
 	gaps                          []crossing
+	// silent counts the doubts due to silence alone, shown as one line.
+	silent int
+	reason string
 }
 
 func (f frontier) barrier() console.Barrier {
@@ -87,6 +90,16 @@ func readCrossing(f finding.Finding, from string) (crossing, bool) {
 	return c, true
 }
 
+// liveness returns why the target of a silent flow is held to be up or not.
+func liveness(f finding.Finding) string {
+	for _, e := range f.Evidence {
+		if e.Type == verify.LivenessEvidence {
+			return e.Data
+		}
+	}
+	return ""
+}
+
 // frontiers sorts the borders with the most serious first, then by name.
 func frontiers(report *finding.Report, from string) []frontier {
 	byZone := map[string]*frontier{}
@@ -111,6 +124,11 @@ func frontiers(report *finding.Report, from string) []frontier {
 		case f.Status == finding.StatusError, f.Status == finding.StatusSkipped:
 			b.unjudged++
 		default:
+			continue
+		}
+		if f.Status == finding.StatusReview && strings.HasPrefix(f.Observed, string(probe.OutcomeFiltered)) {
+			b.silent++
+			b.reason = liveness(f)
 			continue
 		}
 		b.gaps = append(b.gaps, c)
@@ -160,9 +178,11 @@ func (a *app) showVerify(report *finding.Report, from string, listenerRequested 
 		strict[zone] = true
 	}
 
-	var leaks, cuts, doubts, unjudged, total int
+	attested := verify.AttestedZones(report)
+	var leaks, cuts, doubts, unjudged, total, silent int
 	for _, b := range borders {
 		leaks, cuts, doubts, unjudged, total = leaks+b.leaks, cuts+b.cuts, doubts+b.doubts, unjudged+b.unjudged, total+b.total
+		silent += b.silent
 	}
 	verdict := tally(leaks, cuts, doubts, unjudged)
 	verdict = strings.ToUpper(verdict[:1]) + verdict[1:]
@@ -188,6 +208,13 @@ func (a *app) showVerify(report *finding.Report, from string, listenerRequested 
 		fmt.Fprintf(a.out, "\n%s   %s\n", s.Bold(s.Border(from, b.barrier(), b.zone)),
 			s.Dim(fmt.Sprintf("%s sur %d, %s", tally(b.leaks, b.cuts, b.doubts, b.unjudged), b.total, mode)))
 		s.Table(a.out, "  ", a.gapRows(b.gaps))
+		if b.silent > 0 {
+			fmt.Fprintf(a.out, "  %s\n  %s\n", s.Doubt(console.Count(b.silent, "passage silencieux", "passages silencieux")+", la cible est peut-être éteinte"),
+				s.Dim(b.reason))
+		}
+		if slices.Contains(attested, b.zone) {
+			fmt.Fprintf(a.out, "  %s\n", s.Dim("cible vivante sur attestation, sans preuve par la mesure"))
+		}
 	}
 
 	for _, f := range report.Findings {
@@ -195,7 +222,10 @@ func (a *app) showVerify(report *finding.Report, from string, listenerRequested 
 			fmt.Fprintf(a.out, "\n%s\n  sonde en %s, écouteur en %s\n", s.Doubt(f.Title), f.Expected, f.Observed)
 		}
 	}
-	if doubts > 0 && !listenerRequested {
+	if silent > 0 {
+		fmt.Fprintln(a.out, "\nSuite  vérifier la cible, puis déclarer witness ou attested dans la matrice")
+	}
+	if doubts > silent && !listenerRequested {
 		fmt.Fprintf(a.out, "\nSuite  lancer warden listen dans la zone cible, puis warden verify -listener\n")
 	}
 	a.footer(report, out)
