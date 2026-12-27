@@ -198,22 +198,22 @@ func (a *app) showVerify(report *finding.Report, from string, listenerRequested 
 		console.Count(total, "passage", "passages"), from)
 
 	for _, b := range borders {
-		mode := "sans écouteur"
-		switch {
-		case listenerRequested && strict[b.zone]:
-			mode = "écouteur confirmé"
-		case listenerRequested:
-			mode = "écouteur non confirmé"
+		summary := fmt.Sprintf("%s sur %d", tally(b.leaks, b.cuts, b.doubts, b.unjudged), b.total)
+		if slices.Contains(attested, b.zone) {
+			summary += ", cible attestée"
+		}
+		if listenerRequested {
+			if strict[b.zone] {
+				summary += ", écouteur confirmé"
+			} else {
+				summary += ", écouteur non confirmé"
+			}
 		}
 		fmt.Fprintf(a.out, "\n%s   %s\n", s.Bold(s.Border(from, b.barrier(), b.zone)),
-			s.Dim(fmt.Sprintf("%s sur %d, %s", tally(b.leaks, b.cuts, b.doubts, b.unjudged), b.total, mode)))
+			s.Dim(summary))
 		s.Table(a.out, "  ", a.gapRows(b.gaps))
 		if b.silent > 0 {
-			fmt.Fprintf(a.out, "  %s\n  %s\n", s.Doubt(console.Count(b.silent, "passage silencieux", "passages silencieux")+", la cible est peut-être éteinte"),
-				s.Dim(b.reason))
-		}
-		if slices.Contains(attested, b.zone) {
-			fmt.Fprintf(a.out, "  %s\n", s.Dim("cible vivante sur attestation, sans preuve par la mesure"))
+			fmt.Fprintf(a.out, "  %s, %s\n", s.Doubt(console.Count(b.silent, "passage silencieux", "passages silencieux")), b.reason)
 		}
 	}
 
@@ -222,10 +222,11 @@ func (a *app) showVerify(report *finding.Report, from string, listenerRequested 
 			fmt.Fprintf(a.out, "\n%s\n  sonde en %s, écouteur en %s\n", s.Doubt(f.Title), f.Expected, f.Observed)
 		}
 	}
-	if silent > 0 {
-		fmt.Fprintln(a.out, "\nSuite  vérifier la cible, puis déclarer witness ou attested dans la matrice")
-	}
-	if doubts > silent && !listenerRequested {
+	// One next step only, the one that settles the most.
+	switch {
+	case silent > 0:
+		fmt.Fprintln(a.out, "\nSuite  vérifier que la cible est allumée, puis la déclarer (witness, attested)")
+	case doubts > 0 && !listenerRequested:
 		fmt.Fprintf(a.out, "\nSuite  lancer warden listen dans la zone cible, puis warden verify -listener\n")
 	}
 	a.footer(report, out)

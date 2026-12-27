@@ -114,11 +114,11 @@ L'affichage reprend le registre d'un poste-frontière. Le verdict vient en
 premier, puis une frontière par bloc, la plus grave en tête. La barrière posée
 entre les deux zones dit ce que la mesure a observé.
 
-| Barrière | Sans UTF-8 | Sens |
-|----------|------------|------|
-| `red ──┃── lan` | `red --\|-- lan` | fermée, rien n'est passé |
-| `red ──╏── dmz` | `red --:-- dmz` | rompue, au moins une fuite |
-| `red ──?── dmz` | `red --?-- dmz` | la mesure ne permet pas de conclure |
+| Barrière | Sens |
+|----------|------|
+| `red --\|-- lan` | fermée, rien n'est passé |
+| `red --:-- dmz` | rompue, au moins une fuite |
+| `red --?-- dmz` | la mesure ne permet pas de conclure |
 
 Seuls les écarts sont détaillés, le reste est dans le rapport JSON. Une ligne se
 lit dans l'ordre port, barrière, état observé, action déclarée, gravité.

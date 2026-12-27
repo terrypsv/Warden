@@ -1,6 +1,6 @@
 # Journal des versions
 
-## 1.5.0 - 2026-12-27
+## 1.5.0 - 2026-12-28
 
 ### Corrigé
 
@@ -19,6 +19,12 @@
   recopiée dans le rapport.
 - `proven_zones`, `attested_zones` et `unproven_zones` dans le contexte du
   rapport, et une preuve de type `liveness` sur chaque flux silencieux.
+
+### Changé
+
+- Affichage allégé. La barrière s'écrit `|`, `:` ou `?` entre de simples tirets
+  sur tous les systèmes, une seule étape suivante est proposée, et l'écouteur
+  n'est mentionné que s'il a été demandé.
 
 ### À prévoir
 
