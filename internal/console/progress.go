@@ -49,7 +49,7 @@ func StartProgress(w io.Writer, total int, noun string) *Progress {
 				return
 			case <-tick.C:
 				if elapsed := time.Since(start); elapsed >= quiet {
-					line := fmt.Sprintf("%d sur %d %s, %d s", p.done.Load(), total, noun, int(elapsed.Seconds()))
+					line := fmt.Sprintf("%d sur %d %s, %d s", min(p.done.Load(), int64(total)), total, noun, int(elapsed.Seconds()))
 					fmt.Fprintf(w, "\r%-*s", last, line)
 					last = Width(line)
 				}

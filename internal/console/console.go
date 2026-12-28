@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Terry PASSAVE. Tous droits réservés.
 
 // Package console holds everything that gives Warden its look: colours,
-// glyphs, column widths and the progress line. The reference is a border
+// barriers, column widths and the progress line. The reference is a border
 // post register, where each line is a crossing and each crossing has a
 // barrier: whole when closed, broken when open.
 package console
@@ -20,7 +20,7 @@ const ColorModes = "auto, always ou never"
 
 // Style knows what the output can display.
 type Style struct {
-	color, glyphs bool
+	color bool
 	// width is the number of columns, 0 when nothing must be cut.
 	width int
 }
@@ -55,7 +55,6 @@ func New(w io.Writer, mode string) (Style, func(), error) {
 	default:
 		return s, restore, fmt.Errorf("-color attend %s, %q reçu", ColorModes, mode)
 	}
-	s.glyphs = glyphsSupported(terminal)
 	if terminal {
 		s.width = 80
 		if n, err := strconv.Atoi(os.Getenv("COLUMNS")); err == nil && n >= 40 {
@@ -86,27 +85,19 @@ func (s Style) Doubt(t string) string { return s.paint("33", t) }
 
 // Bar draws the barrier of one crossing.
 func (s Style) Bar(b Barrier) string {
-	whole, broken := "┃", "╏"
-	if !s.glyphs {
-		whole, broken = "|", ":"
-	}
 	switch b {
 	case Open:
-		return broken
+		return ":"
 	case Doubtful:
 		return "?"
 	default:
-		return whole
+		return "|"
 	}
 }
 
 // Border draws the barrier across the way from one zone to another.
 func (s Style) Border(from string, b Barrier, to string) string {
-	way := "──"
-	if !s.glyphs {
-		way = "--"
-	}
-	return from + " " + way + s.Bar(b) + way + " " + to
+	return from + " --" + s.Bar(b) + "-- " + to
 }
 
 // Cell is one value of a table and the way to paint it.
@@ -159,10 +150,7 @@ func (s Style) cut(text string, n int) string {
 	if Width(text) <= n {
 		return text
 	}
-	mark := "…"
-	if !s.glyphs {
-		mark = "..."
-	}
+	const mark = "..."
 	n -= Width(mark)
 	used := 0
 	for i, r := range text {

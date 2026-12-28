@@ -1,0 +1,10 @@
+2 doutes sur 3 passages depuis usine
+
+usine --?-- bureau   2 doutes sur 2
+  2 passages silencieux, tcp/443 ne répondait plus après la mesure
+
+usine --|-- serveurs   aucun écart sur 1, cible attestée
+
+Suite  vérifier que la cible est allumée, puis la déclarer (witness, attested)
+
+Warden dev, mesure 9f2c1a4e7b8d0356 du 2026-11-05 à 14:02

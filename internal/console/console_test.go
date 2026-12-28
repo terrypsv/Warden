@@ -9,7 +9,7 @@ import (
 )
 
 func TestWidth(t *testing.T) {
-	cases := map[string]int{"": 0, "tcp/22": 6, "fermé": 5, "ferme\u0301": 5, "日本": 4, "┃": 1, "a\u200bb": 2}
+	cases := map[string]int{"": 0, "tcp/22": 6, "fermé": 5, "ferme\u0301": 5, "日本": 4, "a\u200bb": 2}
 	for text, want := range cases {
 		if got := Width(text); got != want {
 			t.Errorf("Width(%q) = %d, attendu %d", text, got, want)
@@ -45,10 +45,10 @@ func TestTableAlignsWhateverTheColour(t *testing.T) {
 
 func TestTableCutsToTheTerminal(t *testing.T) {
 	var b bytes.Buffer
-	s := Style{width: 40, glyphs: true}
+	s := Style{width: 40}
 	s.Table(&b, "  ", [][]Cell{{{Text: "tcp/22"}, {Text: strings.Repeat("日", 60)}}})
 	line := strings.TrimSuffix(b.String(), "\n")
-	if Width(line) > 40 || !strings.HasSuffix(line, "…") {
+	if Width(line) > 40 || !strings.HasSuffix(line, "...") {
 		t.Errorf("%d colonnes: %q", Width(line), line)
 	}
 }
@@ -66,16 +66,12 @@ func TestNewOutsideATerminal(t *testing.T) {
 	}
 }
 
-func TestGlyphsHaveAnASCIIForm(t *testing.T) {
-	for _, b := range []Barrier{Closed, Open, Doubtful} {
-		for _, r := range (Style{}).Border("a", b, "b") {
-			if r > '~' {
-				t.Errorf("glyphe %q sans équivalent ASCII", r)
-			}
+func TestBarriersArePlainAndDistinct(t *testing.T) {
+	want := map[Barrier]string{Closed: "a --|-- b", Open: "a --:-- b", Doubtful: "a --?-- b"}
+	for b, border := range want {
+		if got := (Style{}).Border("a", b, "b"); got != border {
+			t.Errorf("barrière %q, attendu %q", got, border)
 		}
-	}
-	if (Style{glyphs: true}).Bar(Open) == (Style{glyphs: true}).Bar(Closed) {
-		t.Error("une barrière ouverte et une barrière fermée se confondent")
 	}
 }
 

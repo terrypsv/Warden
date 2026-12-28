@@ -29,7 +29,3 @@ func openTerminal(f *os.File) (terminal, colorable bool, restore func()) {
 	}
 	return true, true, func() { _, _, _ = setConsoleMode.Call(uintptr(handle), uintptr(mode)) }
 }
-
-// glyphsSupported keeps box drawing for the console. PowerShell 5.1 decodes a
-// redirected output with an old code page, which would garble it.
-func glyphsSupported(terminal bool) bool { return terminal }

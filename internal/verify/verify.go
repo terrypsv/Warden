@@ -21,6 +21,10 @@ import (
 // defaultParallel applies when the caller does not choose.
 const defaultParallel = 16
 
+// LivenessEvidence is the evidence type that tells why the target of a silent
+// flow is held to be up, or is not.
+const LivenessEvidence = "liveness"
+
 // Category is the finding category emitted by this package.
 const Category = "network-segmentation"
 
@@ -156,6 +160,16 @@ func (r *Runner) Run(ctx context.Context) (*finding.Report, error) {
 		parallel = defaultParallel
 	}
 
+	zones := targetZones(cases)
+	witnesses := make(map[string]int, len(zones))
+	for _, z := range zones {
+		witnesses[z.Name] = r.witnessPort(z)
+	}
+	before, err := r.checkPorts(ctx, zones, witnesses)
+	if err != nil {
+		return nil, err
+	}
+
 	results := make([]probe.Result, len(cases))
 	err = pool.Run(ctx, len(cases), parallel, func(i int) {
 		c := cases[i]
@@ -165,13 +179,16 @@ func (r *Runner) Run(ctx context.Context) (*finding.Report, error) {
 		return nil, err
 	}
 
+	alive, err := r.signsOfLife(ctx, zones, witnesses, before, cases, results)
+	if err != nil {
+		return nil, err
+	}
+
 	// A listener proves itself by answering with a valid banner on at least
 	// one port of a zone. Absent that proof, strict does not apply there.
 	strictZones := make(map[string]bool)
-	targetZones := make(map[string]bool)
 	zoneVersions := make(map[string]map[string]bool)
 	for i, c := range cases {
-		targetZones[c.To.Name] = true
 		if !results[i].ListenerConfirmed {
 			continue
 		}
@@ -186,11 +203,11 @@ func (r *Runner) Run(ctx context.Context) (*finding.Report, error) {
 	for i, c := range cases {
 		seq++
 		strict := r.Options.ListenerRequested && strictZones[c.To.Name]
-		report.Add(r.finding(seq, c, results[i], strict))
+		report.Add(r.finding(seq, c, results[i], strict, alive[c.To.Name]))
 	}
 
 	if r.Options.ListenerRequested {
-		for _, name := range sortedTrue(targetZones) {
+		for _, name := range sortedZones(zones, func(string) bool { return true }) {
 			if !strictZones[name] {
 				seq++
 				report.Add(r.unconfirmedListener(seq, name))
@@ -203,6 +220,11 @@ func (r *Runner) Run(ctx context.Context) (*finding.Report, error) {
 		}
 	}
 
+	report.Run.Context["proven_zones"] = strings.Join(sortedZones(zones, func(n string) bool {
+		return alive[n].proven && !alive[n].attested
+	}), ",")
+	report.Run.Context["attested_zones"] = strings.Join(sortedZones(zones, func(n string) bool { return alive[n].attested }), ",")
+	report.Run.Context["unproven_zones"] = strings.Join(sortedZones(zones, func(n string) bool { return !alive[n].proven }), ",")
 	report.Run.Context["strict_zones"] = strings.Join(sortedTrue(strictZones), ",")
 	report.Finish()
 	return report, nil
@@ -227,8 +249,14 @@ func Conclusive(report *finding.Report) bool {
 }
 
 // StrictZones reports which target zones proved a listener during a run.
-func StrictZones(report *finding.Report) []string {
-	raw := report.Run.Context["strict_zones"]
+func StrictZones(report *finding.Report) []string { return zoneList(report, "strict_zones") }
+
+// AttestedZones reports the zones whose target is up on the word of the
+// operator only.
+func AttestedZones(report *finding.Report) []string { return zoneList(report, "attested_zones") }
+
+func zoneList(report *finding.Report, key string) []string {
+	raw := report.Run.Context[key]
 	if raw == "" {
 		return nil
 	}
@@ -268,8 +296,8 @@ func (r *Runner) versionDrift(seq int, zone, observed, expected string) finding.
 	}
 }
 
-func (r *Runner) finding(seq int, c matrix.Case, res probe.Result, strict bool) finding.Finding {
-	status, severity, title, remediation := r.verdict(c, res, strict)
+func (r *Runner) finding(seq int, c matrix.Case, res probe.Result, strict bool, alive life) finding.Finding {
+	status, severity, title, remediation := r.verdict(c, res, strict, alive)
 
 	observed := string(res.Outcome)
 	switch {
@@ -295,6 +323,10 @@ func (r *Runner) finding(seq int, c matrix.Case, res probe.Result, strict bool) 
 		evidence = append(evidence, finding.Evidence{Type: "banner", Data: res.Banner})
 	}
 
+	if res.Outcome == probe.OutcomeFiltered {
+		evidence = append(evidence, finding.Evidence{Type: LivenessEvidence, Data: alive.reason})
+	}
+
 	return finding.Finding{
 		ID:          fmt.Sprintf("WRD-SEG-%04d", seq),
 		Title:       title,
@@ -312,7 +344,7 @@ func (r *Runner) finding(seq int, c matrix.Case, res probe.Result, strict bool) 
 	}
 }
 
-func (r *Runner) verdict(c matrix.Case, res probe.Result, strict bool) (finding.Status, finding.Severity, string, string) {
+func (r *Runner) verdict(c matrix.Case, res probe.Result, strict bool, alive life) (finding.Status, finding.Severity, string, string) {
 	label := c.Key
 
 	switch res.Outcome {
@@ -330,6 +362,11 @@ func (r *Runner) verdict(c matrix.Case, res probe.Result, strict bool) (finding.
 			return finding.StatusPass, finding.SeverityInfo,
 				"Flux autorisé et joignable : " + label, ""
 		case probe.OutcomeFiltered:
+			if !alive.proven {
+				return finding.StatusFail, finding.SeverityMedium,
+					"Flux déclaré autorisé mais sans réponse : " + label,
+					"La cible n'a donné aucun signe de vie. Vérifier d'abord qu'elle est allumée, puis la règle de pare-feu."
+			}
 			return finding.StatusFail, finding.SeverityMedium,
 				"Flux déclaré autorisé mais bloqué : " + label,
 				"Vérifier la règle de pare-feu correspondante, ou retirer ce flux de la matrice s'il n'est plus nécessaire."
@@ -347,6 +384,12 @@ func (r *Runner) verdict(c matrix.Case, res probe.Result, strict bool) (finding.
 
 	switch res.Outcome {
 	case probe.OutcomeFiltered:
+		if !alive.proven {
+			return finding.StatusReview, finding.SeverityLow,
+				"Flux interdit sans réponse, cible non prouvée vivante : " + label,
+				"Une machine éteinte donne le même silence qu'un pare-feu. Vérifier la cible, puis déclarer un port " +
+					"témoin (witness) ou une attestation (attested) pour cette zone dans la matrice."
+		}
 		return finding.StatusPass, finding.SeverityInfo,
 			"Flux interdit effectivement bloqué : " + label, ""
 	case probe.OutcomeOpen:
@@ -410,6 +453,17 @@ func modeLabel(strict bool) string {
 		return "strict"
 	}
 	return "blind"
+}
+
+func sortedZones(zones []matrix.Zone, keep func(string) bool) []string {
+	var out []string
+	for _, z := range zones {
+		if keep(z.Name) {
+			out = append(out, z.Name)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 func sortedTrue(m map[string]bool) []string {

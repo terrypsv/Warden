@@ -122,7 +122,29 @@ func (p TCPProber) Check(ctx context.Context, host, proto string, port int) Resu
 			ListenerVersion:   listenerVersion,
 		}
 	}
-	return Result{Outcome: Classify(err), Latency: elapsed, Detail: err.Error()}
+	outcome := Classify(err)
+	if outcome == OutcomeFiltered && !hasRoute(host) {
+		return Result{Outcome: OutcomeError, Latency: elapsed, Detail: "aucune route vers " + host + " depuis cette machine"}
+	}
+	return Result{Outcome: outcome, Latency: elapsed, Detail: err.Error()}
+}
+
+// hasRoute tells a path cut on this machine from one cut further away: without
+// a route the probe never left, and its failure says nothing about a firewall.
+// Connecting a UDP socket only consults the routing table, no packet is sent.
+func hasRoute(host string) bool {
+	network := "udp" + strings.TrimPrefix(NetworkFor(host), "tcp")
+	conn, err := net.Dial(network, net.JoinHostPort(host, "9"))
+	if err != nil {
+		var code syscall.Errno
+		if !errors.As(err, &code) {
+			return true
+		}
+		outcome, known := classifyErrno(code)
+		return !known || outcome != OutcomeFiltered
+	}
+	_ = conn.Close()
+	return true
 }
 
 func (p TCPProber) bannerTimeout() time.Duration {
