@@ -1,5 +1,28 @@
 # Journal des versions
 
+## 1.6.0 - {{DATE}}
+
+### Sécurité
+
+- **Un écouteur se prouve par défi et réponse.** L'ancienne bannière portait un
+  jeton en clair, qu'une machine de la zone pouvait copier pour faire passer la
+  zone en mode strict. La réponse est un HMAC-SHA256 lié au défi, à l'adresse, au
+  port et à la version. Le rejeu et le relais depuis une autre machine échouent.
+- `discover` n'écarte plus un service qui imite la bannière.
+
+### Ajouté
+
+- `warden secret` crée le secret d'une campagne, 256 bits, en accès réservé.
+- `-secret-file` et la variable `WARDEN_SECRET`.
+- `listener_proof` dans le contexte du rapport, `challenge` ou `banner`.
+
+### À prévoir
+
+- `preflight` et `verify -listener` demandent un secret. Pour garder l'ancienne
+  bannière et son jeton, ajouter `-trust-banner`.
+- Mettre à jour la sonde et les écouteurs ensemble. Un écouteur 1.5.0 ou
+  antérieur ne sait pas répondre à un défi.
+
 ## 1.5.0 - 2026-12-28
 
 ### Corrigé
@@ -109,6 +132,7 @@ Cette version ferme la phase 1 de la feuille de route, un outil fiable et sûr.
 - Actions épinglées par empreinte de commit, suivies chaque mois.
 - La publication compile avec la version de Go déclarée par le module.
 
+[1.6.0](https://github.com/terrypsv/Warden/compare/v1.5.0...v1.6.0)
 [1.5.0](https://github.com/terrypsv/Warden/compare/v1.4.0...v1.5.0)
 [1.4.0](https://github.com/terrypsv/Warden/compare/v1.3.0...v1.4.0)
 [1.3.0](https://github.com/terrypsv/Warden/compare/v1.2.1...v1.3.0)

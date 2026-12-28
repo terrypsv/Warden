@@ -43,7 +43,7 @@ func serveBanner(t *testing.T, text string) int {
 func TestCheckConfirmsWardenListener(t *testing.T) {
 	port := serveBanner(t, Banner("deadbeefcafe0001", "0.1.0"))
 
-	p := TCPProber{Timeout: time.Second, BannerTimeout: slow, ExpectToken: "deadbeefcafe0001"}
+	p := TCPProber{Timeout: time.Second, BannerTimeout: slow, TrustBanner: true, ExpectToken: "deadbeefcafe0001"}
 	res := p.Check(context.Background(), "127.0.0.1", "tcp", port)
 
 	if res.Outcome != OutcomeOpen {
@@ -60,7 +60,7 @@ func TestCheckConfirmsWardenListener(t *testing.T) {
 func TestCheckAcceptsUnversionedBanner(t *testing.T) {
 	port := serveBanner(t, Banner("abc", ""))
 
-	res := TCPProber{Timeout: time.Second, BannerTimeout: slow, ExpectToken: "abc"}.
+	res := TCPProber{Timeout: time.Second, BannerTimeout: slow, TrustBanner: true, ExpectToken: "abc"}.
 		Check(context.Background(), "127.0.0.1", "tcp", port)
 
 	if !res.ListenerConfirmed {
@@ -74,7 +74,7 @@ func TestCheckAcceptsUnversionedBanner(t *testing.T) {
 func TestCheckRejectsWrongToken(t *testing.T) {
 	port := serveBanner(t, Banner("aaaaaaaaaaaaaaaa", "0.1.0"))
 
-	res := TCPProber{Timeout: time.Second, BannerTimeout: slow, ExpectToken: "bbbbbbbbbbbbbbbb"}.
+	res := TCPProber{Timeout: time.Second, BannerTimeout: slow, TrustBanner: true, ExpectToken: "bbbbbbbbbbbbbbbb"}.
 		Check(context.Background(), "127.0.0.1", "tcp", port)
 
 	if res.Outcome != OutcomeOpen {
@@ -241,7 +241,7 @@ func TestCheckOverIPv6(t *testing.T) {
 	}()
 
 	port := ln.Addr().(*net.TCPAddr).Port
-	res := TCPProber{Timeout: time.Second, BannerTimeout: slow, ExpectToken: "v6token"}.
+	res := TCPProber{Timeout: time.Second, BannerTimeout: slow, TrustBanner: true, ExpectToken: "v6token"}.
 		Check(context.Background(), "::1", "tcp", port)
 
 	if res.Outcome != OutcomeOpen {

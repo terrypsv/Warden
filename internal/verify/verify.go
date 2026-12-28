@@ -271,11 +271,11 @@ func (r *Runner) unconfirmedListener(seq int, zone string) finding.Finding {
 		Severity: finding.SeverityInfo,
 		Status:   finding.StatusReview,
 		Target:   finding.Target{Type: "zone", Identifier: zone},
-		Expected: "bannière Warden sur au moins un port joignable",
-		Observed: "aucune bannière reçue",
-		Remediation: "Lancer warden listen dans cette zone, ou accepter des verdicts blind. " +
-			"Note : si tous les ports de la zone sont correctement bloqués, aucune bannière ne peut " +
-			"remonter et la confirmation est impossible par construction.",
+		Expected: "écouteur Warden prouvé sur au moins un port joignable",
+		Observed: "aucun écouteur prouvé",
+		Remediation: "Lancer warden listen dans cette zone avec le même secret que la sonde, ou accepter des verdicts blind. " +
+			"Note : si tous les ports de la zone sont correctement bloqués, aucun écouteur ne peut " +
+			"répondre et la confirmation est impossible par construction.",
 		Declared: false,
 	}
 }

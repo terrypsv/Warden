@@ -130,7 +130,7 @@ func TestShowPreflight(t *testing.T) {
 		{Zone: "serveurs", Confirmed: true, Port: 135, Version: "1.2.1", Tried: 1},
 	}
 	golden(t, "preflight", func(a *app) {
-		if missing := a.showPreflight(statuses, "usine"); missing != 1 {
+		if missing := a.showPreflight(statuses, "usine", true); missing != 1 {
 			t.Errorf("%d zone manquante, attendu 1", missing)
 		}
 	})

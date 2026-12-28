@@ -94,6 +94,8 @@ func run(ctx context.Context, args []string, out, errOut io.Writer) int {
 		code, err = a.discover(ctx, rest)
 	case "verify":
 		code, err = a.verify(ctx, rest)
+	case "secret":
+		err = a.secret(rest)
 	case "listen":
 		err = a.listen(ctx, rest)
 	case "help", "-h", "--help":
@@ -146,16 +148,25 @@ func (a *app) parse(fs *flag.FlagSet, args []string) error {
 	return nil
 }
 
-// prober builds the TCP prober. When a listener is expected, its banner gets
-// the whole -timeout: on a loaded machine the default wait would miss it, and
-// the zone would lose its strict mode for no reason. Otherwise the short
-// default applies, since most services never speak first.
-func prober(timeout time.Duration, token string, expectListener bool) probe.TCPProber {
-	p := probe.TCPProber{Timeout: timeout, ExpectToken: token}
+// prober builds the TCP prober. When a listener is expected, it gets the
+// whole -timeout to identify itself: on a loaded machine the default wait
+// would miss it, and the zone would lose its strict mode for no reason.
+// Otherwise the short default applies, since most services never speak first.
+func prober(timeout time.Duration, secret, token string, trustBanner, expectListener bool) probe.TCPProber {
+	p := probe.TCPProber{Timeout: timeout, Secret: secret, ExpectToken: token, TrustBanner: trustBanner}
 	if expectListener {
 		p.BannerTimeout = max(timeout, probe.DefaultBannerTimeout)
 	}
 	return p
+}
+
+// needProof refuses a strict measurement that nothing could back.
+func needProof(secret string, trustBanner bool) error {
+	if secret == "" && !trustBanner {
+		return usagef("il faut un secret pour reconnaître les écouteurs (-secret-file ou %s).\n"+
+			"-trust-banner accepte l'ancienne bannière, qu'une machine de la zone peut imiter", secretEnv)
+	}
+	return nil
 }
 
 // optionError words the errors of the flag package in the language of the tool.
@@ -176,7 +187,7 @@ func optionError(err error) error {
 }
 
 // checkProbing validates the options shared by the commands that probe.
-func checkProbing(from, token string, timeout time.Duration, parallel int) error {
+func checkProbing(from string, timeout time.Duration, parallel int) error {
 	if from == "" {
 		return usagef("-from est obligatoire")
 	}
@@ -185,11 +196,6 @@ func checkProbing(from, token string, timeout time.Duration, parallel int) error
 	}
 	if parallel < 1 || parallel > pool.MaxWorkers {
 		return usagef("-parallel doit être compris entre 1 et %d, %d reçu", pool.MaxWorkers, parallel)
-	}
-	if token != "" {
-		if err := probe.CheckToken(token); err != nil {
-			return usageError{err}
-		}
 	}
 	return nil
 }
@@ -270,13 +276,21 @@ func (a *app) preflight(ctx context.Context, args []string) (int, error) {
 	fs := flag.NewFlagSet("preflight", flag.ContinueOnError)
 	path := fs.String("matrix", "configs/matrix.yaml", "chemin de la matrice de flux")
 	from := fs.String("from", "", "zone depuis laquelle les sondes partent")
-	token := fs.String("token", "", "jeton attendu des écouteurs")
+	proof := addProofFlags(fs)
+	trustBanner := fs.Bool("trust-banner", false, "accepter l'ancienne bannière, sans preuve")
 	timeout := fs.Duration("timeout", 2*time.Second, "délai par sonde")
 	noLocalityCheck := fs.Bool("no-locality-check", false, "ne pas vérifier que la machine est dans la zone source")
 	if err := a.parse(fs, args); err != nil {
 		return exitUsage, err
 	}
-	if err := checkProbing(*from, *token, *timeout, 1); err != nil {
+	if err := checkProbing(*from, *timeout, 1); err != nil {
+		return exitUsage, err
+	}
+	secret, err := proof.load()
+	if err != nil {
+		return exitRuntime, err
+	}
+	if err := needProof(secret, *trustBanner); err != nil {
 		return exitUsage, err
 	}
 
@@ -290,7 +304,7 @@ func (a *app) preflight(ctx context.Context, args []string) (int, error) {
 
 	runner := &verify.Runner{
 		Matrix:  m,
-		Prober:  prober(*timeout, *token, true),
+		Prober:  prober(*timeout, secret, *proof.token, *trustBanner, true),
 		Version: version,
 		Options: verify.Options{From: *from},
 	}
@@ -300,7 +314,7 @@ func (a *app) preflight(ctx context.Context, args []string) (int, error) {
 		return exitRuntime, err
 	}
 
-	if a.showPreflight(statuses, *from) > 0 {
+	if a.showPreflight(statuses, *from, secret != "") > 0 {
 		return exitNonCompliant, nil
 	}
 	return exitOK, nil
@@ -315,13 +329,17 @@ func (a *app) discover(ctx context.Context, args []string) (int, error) {
 	out := fs.String("out", "", "écrire le rapport JSON dans ce fichier")
 	timeout := fs.Duration("timeout", time.Second, "délai par sonde")
 	parallel := fs.Int("parallel", 64, "nombre de sondes simultanées")
-	token := fs.String("token", "", "jeton des écouteurs Warden, pour ne pas les confondre avec des services")
+	proof := addProofFlags(fs)
 	noLocalityCheck := fs.Bool("no-locality-check", false, "ne pas vérifier que la machine est dans la zone source")
 	if err := a.parse(fs, args); err != nil {
 		return exitUsage, err
 	}
-	if err := checkProbing(*from, *token, *timeout, *parallel); err != nil {
+	if err := checkProbing(*from, *timeout, *parallel); err != nil {
 		return exitUsage, err
+	}
+	secret, err := proof.load()
+	if err != nil {
+		return exitRuntime, err
 	}
 
 	ports, err := discover.ParsePortSpec(*portSpec)
@@ -347,7 +365,7 @@ func (a *app) discover(ctx context.Context, args []string) (int, error) {
 	progress := console.StartProgress(a.errOut, swept*targets, "ports")
 	runner := &discover.Runner{
 		Matrix:  m,
-		Prober:  counted{probe.TCPProber{Timeout: *timeout, ExpectToken: *token}, progress},
+		Prober:  counted{prober(*timeout, secret, *proof.token, *proof.token != "", false), progress},
 		Version: version,
 		Options: discover.Options{
 			From:     *from,
@@ -393,14 +411,24 @@ func (a *app) verify(ctx context.Context, args []string) (int, error) {
 	timeout := fs.Duration("timeout", 2*time.Second, "délai par sonde")
 	parallel := fs.Int("parallel", 16, "nombre de sondes simultanées")
 	listener := fs.Bool("listener", false, "demander des verdicts stricts, validés zone par zone")
-	token := fs.String("token", "", "jeton attendu des écouteurs, vide accepte toute bannière Warden")
+	proof := addProofFlags(fs)
+	trustBanner := fs.Bool("trust-banner", false, "accepter l'ancienne bannière, sans preuve")
 	brief := fs.Bool("brief", false, "sortie d'une ligne, pour cron et supervision")
 	noLocalityCheck := fs.Bool("no-locality-check", false, "ne pas vérifier que la machine est dans la zone source")
 	if err := a.parse(fs, args); err != nil {
 		return exitUsage, err
 	}
-	if err := checkProbing(*from, *token, *timeout, *parallel); err != nil {
+	if err := checkProbing(*from, *timeout, *parallel); err != nil {
 		return exitUsage, err
+	}
+	secret, err := proof.load()
+	if err != nil {
+		return exitRuntime, err
+	}
+	if *listener {
+		if err := needProof(secret, *trustBanner); err != nil {
+			return exitUsage, err
+		}
 	}
 
 	m, err := matrix.Load(*path)
@@ -418,7 +446,7 @@ func (a *app) verify(ctx context.Context, args []string) (int, error) {
 	progress := console.StartProgress(a.errOut, len(cases), "passages")
 	runner := &verify.Runner{
 		Matrix:  m,
-		Prober:  counted{prober(*timeout, *token, *listener), progress},
+		Prober:  counted{prober(*timeout, secret, *proof.token, *trustBanner, *listener), progress},
 		Version: version,
 		Options: verify.Options{
 			From:              *from,
@@ -434,6 +462,12 @@ func (a *app) verify(ctx context.Context, args []string) (int, error) {
 	}
 
 	report.Run.Context["locality_check"] = localityLabel(*noLocalityCheck)
+	if *listener {
+		report.Run.Context["listener_proof"] = "challenge"
+		if secret == "" {
+			report.Run.Context["listener_proof"] = "banner"
+		}
+	}
 
 	if *out != "" {
 		if err := report.WriteFile(*out); err != nil {
@@ -465,7 +499,7 @@ func (a *app) listen(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("listen", flag.ContinueOnError)
 	addr := fs.String("addr", "0.0.0.0", "adresse d'écoute")
 	raw := fs.String("ports", "", "ports TCP séparés par des virgules, vide pour les ports de balayage par défaut")
-	token := fs.String("token", "", "jeton à annoncer, généré au hasard si vide")
+	proof := addProofFlags(fs)
 	duration := fs.Duration("duration", 0, "arrêt automatique après ce délai, 0 pour rester jusqu'à Ctrl+C")
 	if err := a.parse(fs, args); err != nil {
 		return err
@@ -479,14 +513,15 @@ func (a *app) listen(ctx context.Context, args []string) error {
 		return usageError{err}
 	}
 
-	value := *token
-	if value == "" {
-		value, err = listen.NewToken()
-		if err != nil {
+	secret, err := proof.load()
+	if err != nil {
+		return err
+	}
+	cfg := listen.Config{Addr: *addr, Ports: ports, Secret: secret, Token: *proof.token, Version: version}
+	if secret == "" && cfg.Token == "" {
+		if cfg.Token, err = listen.NewToken(); err != nil {
 			return err
 		}
-	} else if err := probe.CheckToken(value); err != nil {
-		return usageError{err}
 	}
 
 	limit := "jusqu'à Ctrl+C"
@@ -498,11 +533,15 @@ func (a *app) listen(ctx context.Context, args []string) error {
 	}
 
 	fmt.Fprintf(a.out, "%s sur %s, %s\n", a.style.Bold("Écoute"), console.Count(len(ports), "port", "ports"), limit)
-	fmt.Fprintf(a.out, "Jeton %s\n\n", value)
+	if secret == "" {
+		fmt.Fprintf(a.errOut, "Avertissement : sans secret, une machine de la zone peut imiter cet écouteur\n")
+		fmt.Fprintf(a.out, "Jeton %s\n", cfg.Token)
+	}
+	fmt.Fprintln(a.out)
 
 	// Every port logs from its own goroutine.
 	var mu sync.Mutex
-	return listen.Serve(ctx, *addr, ports, value, version, func(format string, args ...any) {
+	return listen.Serve(ctx, cfg, func(format string, args ...any) {
 		mu.Lock()
 		defer mu.Unlock()
 		fmt.Fprintf(a.out, "%s %s\n", time.Now().Format("15:04:05"), fmt.Sprintf(format, args...))

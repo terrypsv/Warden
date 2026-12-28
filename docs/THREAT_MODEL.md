@@ -28,51 +28,51 @@ est hors périmètre. Il peut fausser n'importe quelle mesure.
 
 ### L'écouteur, `warden listen`
 
-Il ouvre des ports, sur toutes les interfaces par défaut. Il ne lit rien de ce
-que le client envoie, ne garde aucun état et n'écrit que sa bannière.
+Il ouvre des ports, sur toutes les interfaces par défaut. Avec un secret, il lit
+une seule ligne de 33 octets au plus, n'accepte que de l'hexadécimal et répond.
+Sans secret, il ne lit rien. Il ne garde aucun état.
 
 | Abus | Mitigation |
 |------|------------|
-| Saturer la machine par des connexions | Une seule connexion traitée à la fois par port, écriture bornée à 2 secondes, 1024 ports au plus. Le reste attend dans le noyau. |
+| Saturer la machine par des connexions | 16 connexions à la fois par port, 2 secondes chacune, 1024 ports au plus. Le reste attend dans le noyau. |
 | Rendre un port muet en épuisant les descripteurs | L'écouteur réessaie au lieu d'abandonner le port. Un port abandonné répondrait par un RST, lu en mode strict comme une preuve de filtrage. |
-| Repérer qu'une mesure est en cours | Assumé. La bannière est en clair et identifie Warden. |
+| Repérer qu'une mesure est en cours | Assumé. L'annonce est en clair et identifie Warden. |
 
 **L'écouteur oublié.** Un écouteur laissé actif répond aux mesures suivantes et
 passe pour un service réel auprès de tout autre outil. Conduite recommandée :
 
 - toujours lancer `warden listen` avec `-duration`
-- choisir un jeton neuf par campagne, et le passer aussi à `discover`
+- créer un secret neuf par campagne, et le passer aussi à `discover`
 - préciser `-addr` avec l'adresse de la zone mesurée quand la machine en a
   plusieurs
 
-### La bannière et le jeton
+### La preuve d'un écouteur
 
-L'écouteur annonce `WARDEN/1 <jeton> <version>` à toute connexion. Le jeton est
-un **identifiant de campagne, pas un secret ni une signature**. Quiconque
-atteint l'écouteur peut le lire.
+L'écouteur annonce `WARDEN/2 <version>`. La sonde envoie un défi de 128 bits, il
+répond par un HMAC-SHA256 du défi, de son adresse, de son port et de sa version.
+Le secret est partagé avant la campagne et ne circule jamais.
 
-**Portée réelle de l'attaque.** A1 lit le jeton en se connectant à l'écouteur,
-puis l'annonce depuis son propre service sur l'adresse de sonde. La zone passe
-alors en mode strict sans écouteur légitime. Conséquences :
+| Abus par une machine de la zone cible (A1) | Mitigation |
+|--------------------------------------------|------------|
+| Imiter l'écouteur après l'avoir observé | Impossible sans le secret, une réponse ne vaut que pour son défi. |
+| Relayer le défi à un écouteur légitime ailleurs | La réponse porte l'adresse et le port de cet écouteur, la sonde la refuse. |
+| Annoncer une fausse version | La version fait partie de la réponse. |
+| Chercher le secret hors ligne à partir d'une réponse | `warden secret` tire 256 bits, un secret de moins de 32 caractères est refusé. |
+| Occuper un port avec des clients muets | 16 connexions à la fois par port, 2 secondes chacune. Au-delà, l'écouteur paraît absent et la zone reste en `review`. |
+| Se cacher de `discover` avec une bannière copiée | Seul un écouteur prouvé, ou annoncé avec le jeton donné par l'opérateur, est écarté. |
 
-- un RST sur un flux interdit devient `pass` au lieu de `review`
-- un RST sur un flux autorisé devient `fail` au lieu de `review`
-- un port ouvert sur un flux interdit reste `fail`, une fuite observée ne peut
-  donc pas être masquée de cette façon
-- `discover` ignore le service qui porte la bannière, un service peut donc s'y
-  cacher
+**Limites assumées.**
 
-A1 doit déjà répondre à l'adresse de sonde, donc contrôler cette machine ou
-usurper son adresse. La comparaison du jeton en temps constant n'y change rien.
+- Une machine qui détient le secret peut tout prouver. Un écouteur compromis
+  expose la campagne entière, d'où un secret neuf à chaque fois.
+- Une machine capable d'usurper l'adresse de sonde peut relayer les échanges
+  vers l'écouteur légitime de cette même adresse.
+- Derrière une traduction d'adresse, l'écouteur ne voit pas l'adresse visée par
+  la sonde et la preuve échoue. La zone reste en `review`.
 
-**Limite assumée.** Une preuve par défi et réponse, avec un secret jamais
-transmis, fermerait ce point. En attendant, utiliser une machine de confiance
-comme adresse de sonde, et relire les services marqués `écouteur Warden` dans
-la sortie de `discover`.
-
-`-token` passe en argument, il est donc visible dans la liste des processus.
-Sans conséquence, puisque la bannière le publie déjà. Ne pas y mettre un mot de
-passe réel.
+**L'ancienne bannière**, `WARDEN/1 <jeton> <version>`, est en clair et se copie.
+Elle ne donne le mode strict qu'avec `-trust-banner`, et le rapport le dit dans
+`run.context.listener_proof`, qui vaut alors `banner` au lieu de `challenge`.
 
 ### Les données reçues du réseau
 

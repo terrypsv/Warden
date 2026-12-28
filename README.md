@@ -101,7 +101,9 @@ warden verify   -matrix configs/matrix.yaml -from red -out rapport.json
 | `-timeout <durée>` | preflight, verify, discover | Délai par sonde, 2s par défaut (1s pour discover). Avec preflight et `verify -listener`, c'est aussi le temps laissé à l'écouteur pour s'annoncer. |
 | `-parallel <n>` | verify, discover | Nombre de sondes simultanées, 16 par défaut (64 pour discover), 1024 au plus. |
 | `-listener` | verify | Demande des verdicts stricts, validés zone par zone. |
-| `-token <jeton>` | preflight, verify, discover, listen | Jeton attendu des écouteurs. Pour verify, vide accepte toute bannière Warden. Pour listen, c'est le jeton annoncé, généré au hasard si vide. 64 caractères visibles au plus, sans espace. |
+| `-secret-file <fichier>` | preflight, verify, discover, listen | Secret partagé entre la sonde et les écouteurs. À défaut, la variable `WARDEN_SECRET`. |
+| `-trust-banner` | preflight, verify | Accepte l'ancienne bannière, qu'une machine de la zone peut imiter. |
+| `-token <jeton>` | preflight, verify, discover, listen | Jeton de l'ancienne bannière. 64 caractères visibles au plus, sans espace. |
 | `-brief` | verify | Sortie d'une ligne, pour cron et supervision. |
 | `-color <mode>` | toutes | `auto` par défaut, `always` ou `never`. |
 | `-no-locality-check` | preflight, verify, discover | Désactive le contrôle de localité décrit plus bas. |
@@ -136,18 +138,29 @@ codes, ce qui abîme les accents. Avant de rediriger :
 
 ### Mesure en mode strict
 
+Créer un secret par campagne, puis le copier par un canal sûr, `scp` par exemple,
+dans chaque zone cible :
+
+```bash
+warden secret -out campagne.key
+```
+
 Dans chaque zone cible, dans une session qui reste ouverte :
 
 ```bash
-warden listen -token <jeton> -duration 10m -ports 88,135,139,389,443,445,464,3268,3269,3389,5985
+warden listen -secret-file campagne.key -duration 10m
 ```
 
 Depuis la zone source, vérifier avant de mesurer :
 
 ```bash
-warden preflight -matrix configs/matrix.yaml -from red -token <jeton>
-warden verify    -matrix configs/matrix.yaml -from red -listener -token <jeton> -out rapport.json
+warden preflight -matrix configs/matrix.yaml -from red -secret-file campagne.key
+warden verify    -matrix configs/matrix.yaml -from red -listener -secret-file campagne.key -out rapport.json
 ```
+
+Le fichier est créé en accès réservé sous Linux et macOS, et refusé s'il est
+lisible par d'autres comptes. Supprimer le secret partout une fois la campagne
+finie.
 
 ### Découverte
 
@@ -156,10 +169,10 @@ warden discover -matrix configs/matrix.yaml -from red -to dmz -out decouverte.js
 ```
 
 `verify` contrôle ce qui est déclaré. `discover` trouve ce qui ne l'est pas :
-il balaye une liste de services courants, écarte les écouteurs Warden grâce à
-la bannière, et confronte le résultat aux flux explicitement déclarés. Un port
-atteint par le seul balayage par défaut ne compte pas comme déclaré, c'est
-précisément ce qu'il faut faire remonter.
+il balaye une liste de services courants, écarte les écouteurs prouvés, et
+confronte le résultat aux flux explicitement déclarés. Un port atteint par le
+seul balayage par défaut ne compte pas comme déclaré, c'est précisément ce
+qu'il faut faire remonter.
 
 Le fragment YAML proposé est en `action: deny` avec un marqueur à valider :
 l'outil observe la joignabilité, il ne connaît pas l'intention, et proposer
@@ -284,10 +297,12 @@ contrôles, aucun n'indiquant un problème.
 
 ### La confiance ne se déclare pas, elle se prouve
 
-Le drapeau `-listener` est une demande, pas une affirmation acceptée. Chaque
-écouteur annonce une bannière `WARDEN/1 <jeton> <version>` à la connexion, et
-le prober la vérifie. Le mode strict ne s'applique qu'aux zones où une
-bannière valide a réellement été reçue.
+Le drapeau `-listener` est une demande, pas une affirmation acceptée. La sonde
+envoie un défi aléatoire à chaque écouteur, qui répond par un HMAC-SHA256. Le
+secret ne circule jamais. La réponse vaut pour un seul défi, une seule adresse et
+un seul port, donc une réponse enregistrée ou relayée depuis une autre machine
+est refusée. Le mode strict ne s'applique qu'aux zones où un écouteur s'est
+prouvé.
 
 Un opérateur qui oublie de lancer l'écouteur dans une zone n'obtient pas des
 `pass` immérités : il obtient des `review`, plus un constat explicite signalant
@@ -296,7 +311,7 @@ en conditions réelles, et que les verdicts affichés étaient alors de la
 confiance, pas de la mesure.
 
 Limite assumée : si tous les ports d'une zone sont correctement bloqués, aucune
-bannière ne peut remonter et la confirmation est impossible par construction.
+preuve ne peut remonter et la confirmation est impossible par construction.
 La zone reste en blind, ce qui est le comportement honnête.
 
 Corollaire opérationnel : sur OPNsense, préférez `block` (drop silencieux) à
