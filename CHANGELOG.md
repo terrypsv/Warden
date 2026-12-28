@@ -1,5 +1,18 @@
 # Journal des versions
 
+## 1.7.2 - 2026-12-28
+
+Le programme ne change pas.
+
+### Corrigé
+
+- Les binaires sont de nouveau reproductibles. Ceux de la 1.7.1 viennent bien du
+  code publié et leur signature est valable, mais un fichier de notes écrit avant
+  la compilation les a marqués comme construits depuis un dépôt modifié. Leur
+  empreinte ne peut donc pas être retrouvée en les recompilant.
+- La publication recompile depuis un clone neuf et s'arrête si le résultat
+  diffère.
+
 ## 1.7.1 - 2026-12-28
 
 Le programme ne change pas, seule sa publication change.
@@ -161,6 +174,7 @@ Cette version ferme la phase 1 de la feuille de route, un outil fiable et sûr.
 - Actions épinglées par empreinte de commit, suivies chaque mois.
 - La publication compile avec la version de Go déclarée par le module.
 
+[1.7.2](https://github.com/terrypsv/Warden/compare/v1.7.1...v1.7.2)
 [1.7.1](https://github.com/terrypsv/Warden/compare/v1.7.0...v1.7.1)
 [1.7.0](https://github.com/terrypsv/Warden/compare/v1.6.0...v1.7.0)
 [1.6.0](https://github.com/terrypsv/Warden/compare/v1.5.0...v1.6.0)

@@ -76,10 +76,10 @@ prouve que ce dépôt l'a construit, par quel workflow et depuis quel commit. Il
 faut la commande [`gh`](https://cli.github.com), connectée à un compte GitHub.
 
 ```bash
-gh release download v1.7.1 --repo terrypsv/Warden --pattern '*linux_amd64'
-gh attestation verify warden_1.7.1_linux_amd64 --repo terrypsv/Warden \
+gh release download v1.7.2 --repo terrypsv/Warden --pattern '*linux_amd64'
+gh attestation verify warden_1.7.2_linux_amd64 --repo terrypsv/Warden \
   --signer-workflow terrypsv/Warden/.github/workflows/release.yml \
-  --source-ref refs/tags/v1.7.1
+  --source-ref refs/tags/v1.7.2
 ```
 
 La commande sort en code 0 si tout concorde. Elle marche aussi sur les
@@ -91,10 +91,10 @@ version de Go indiquée dans `go.mod`, depuis un clone neuf, ces commandes donne
 la même empreinte que `SHA256SUMS`, quel que soit le système qui compile :
 
 ```bash
-git clone --branch v1.7.1 https://github.com/terrypsv/Warden.git warden-verif
+git clone --branch v1.7.2 https://github.com/terrypsv/Warden.git warden-verif
 cd warden-verif
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath \
-  -ldflags '-s -w -X main.version=1.7.1' -o warden ./cmd/warden
+  -ldflags '-s -w -X main.version=1.7.2' -o warden ./cmd/warden
 sha256sum warden
 ```
 
