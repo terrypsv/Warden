@@ -63,11 +63,40 @@ ligne à lancer. Il prévient aussi quand une autre commande `warden` passe avan
 | `--dev` | `-Dev` | Commande liée à un clone du dépôt, demande Go. |
 | `--help` | `-Help` | Affiche l'aide. |
 
-L'empreinte protège d'un téléchargement abîmé ou modifié en route. Elle vient de
-la même page que le binaire, elle ne prouve donc pas qui l'a publié.
+L'empreinte protège d'un téléchargement abîmé ou modifié en route. Pour savoir
+qui a publié le binaire, voir la section Vérifier.
 
 **Zone sans accès à Internet.** Copier le binaire depuis une machine du même
 système, `scp ~/.local/bin/warden machine:` par exemple.
+
+## Vérifier
+
+À partir de la 1.7.1, chaque fichier publié porte une signature Sigstore, qui
+prouve que ce dépôt l'a construit, par quel workflow et depuis quel commit. Il
+faut la commande [`gh`](https://cli.github.com), connectée à un compte GitHub.
+
+```bash
+gh release download v1.7.1 --repo terrypsv/Warden --pattern '*linux_amd64'
+gh attestation verify warden_1.7.1_linux_amd64 --repo terrypsv/Warden \
+  --signer-workflow terrypsv/Warden/.github/workflows/release.yml \
+  --source-ref refs/tags/v1.7.1
+```
+
+La commande sort en code 0 si tout concorde. Elle marche aussi sur les
+installeurs, sur `SHA256SUMS` et sur l'inventaire des composants, publié au
+format CycloneDX (`.cdx.json`).
+
+**Refaire le binaire soi-même.** La construction est reproductible. Avec la
+version de Go indiquée dans `go.mod`, depuis un clone neuf, ces commandes donnent
+la même empreinte que `SHA256SUMS`, quel que soit le système qui compile :
+
+```bash
+git clone --branch v1.7.1 https://github.com/terrypsv/Warden.git warden-verif
+cd warden-verif
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath \
+  -ldflags '-s -w -X main.version=1.7.1' -o warden ./cmd/warden
+sha256sum warden
+```
 
 ## Lancer
 
