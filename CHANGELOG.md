@@ -1,6 +1,6 @@
 # Journal des versions
 
-## 1.6.0 - {{DATE}}
+## 1.6.0 - 2026-12-28
 
 ### Sécurité
 
