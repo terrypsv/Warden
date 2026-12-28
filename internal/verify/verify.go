@@ -276,7 +276,6 @@ func (r *Runner) unconfirmedListener(seq int, zone string) finding.Finding {
 		Remediation: "Lancer warden listen dans cette zone avec le même secret que la sonde, ou accepter des verdicts blind. " +
 			"Note : si tous les ports de la zone sont correctement bloqués, aucun écouteur ne peut " +
 			"répondre et la confirmation est impossible par construction.",
-		Declared: false,
 	}
 }
 
@@ -292,7 +291,6 @@ func (r *Runner) versionDrift(seq int, zone, observed, expected string) finding.
 		Observed: observed,
 		Remediation: "Redéployer le même binaire des deux côtés. Deux versions différentes " +
 			"peuvent interpréter la matrice ou la bannière différemment, ce qui rend la mesure douteuse.",
-		Declared: false,
 	}
 }
 
@@ -338,7 +336,7 @@ func (r *Runner) finding(seq int, c matrix.Case, res probe.Result, strict bool, 
 		Expected:    string(c.Expected),
 		Observed:    observed,
 		Remediation: remediation,
-		Declared:    c.Declared,
+		Declared:    new(c.Declared),
 		Evidence:    evidence,
 		References:  convert(c.References),
 	}

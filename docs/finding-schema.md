@@ -1,8 +1,12 @@
 # Schéma de constat (v1.0)
 
-Format partagé par seize outils de la suite. Acta, la couche d'audit, les
-consomme sans adaptateur, et son README donne la liste à jour avec le préfixe
-de chaque outil.
+Format commun aux outils de la suite. Acta, la couche d'audit, les lit sans
+adaptateur, et sa documentation donne la liste des outils avec leurs préfixes.
+
+[`constat-1.0.schema.json`](constat-1.0.schema.json) est la copie, à l'octet
+près, de la référence de la suite. Un test la scelle par son empreinte, valide de
+vrais rapports de Warden contre elle et compare un rapport complet à une version
+figée. `acta valider <rapport>` fait le même contrôle sur un rapport reçu.
 
 Règle de compatibilité : **ajouts uniquement**. Tout renommage, suppression ou
 changement de sémantique d'un champ existant impose de passer la
@@ -13,13 +17,13 @@ changement de sémantique d'un champ existant impose de passer la
 ```json
 {
   "schema_version": "1.0",
-  "tool":     { "name": "warden", "version": "0.1.0" },
+  "tool":     { "name": "warden", "version": "1.7.2" },
   "run":      {
     "id": "9f2c1a4e7b8d0356",
     "started_at": "2026-07-30T09:12:44Z",
     "finished_at": "2026-07-30T09:12:51Z",
     "host": "kali",
-    "context": { "source_zone": "red", "mode": "strict" }
+    "context": { "source_zone": "red", "strict_zones": "lan" }
   },
   "findings": []
 }
@@ -33,15 +37,15 @@ mesure à l'identique.
 ```json
 {
   "id": "WRD-SEG-0007",
-  "title": "Flux non declare joignable: red->lan:tcp/445",
-  "description": "Flux absent de la matrice, evalue avec l'action par defaut.",
+  "title": "Flux non déclaré joignable : red->lan:tcp/445",
+  "description": "Flux absent de la matrice, évalué avec l'action par défaut.",
   "category": "network-segmentation",
   "severity": "critical",
   "status": "fail",
   "target": { "type": "flow", "identifier": "red->lan:tcp/445" },
   "expected": "deny",
-  "observed": "open",
-  "remediation": "Ajouter une regle de blocage explicite sur ce flux.",
+  "observed": "open (service tiers)",
+  "remediation": "Ajouter une règle de blocage explicite sur ce flux.",
   "declared": false,
   "evidence": [
     { "type": "probe", "data": "dst=10.10.10.50 proto=tcp port=445 outcome=open latency=3ms" }
@@ -55,14 +59,17 @@ mesure à l'identique.
 
 | Champ | Obligatoire | Notes |
 |-------|-------------|-------|
-| `id` | oui | préfixe par outil : `WRD-` Warden, `ARG-` Argus, `VGL-` Vigil, `AGS-` Aegis |
-| `category` | oui | domaine du contrôle, ex. `network-segmentation`, `host-hardening` |
+| `id` | oui | `WRD-SEG-` pour `verify`, `WRD-DSC-` pour `discover` |
+| `title` | oui | résumé court |
+| `category` | oui | `network-segmentation` pour `verify`, `service-discovery` pour `discover` |
 | `severity` | oui | `critical`, `high`, `medium`, `low`, `info` |
 | `status` | oui | `pass`, `fail`, `review`, `skipped`, `error` |
-| `target` | oui | `type` libre par outil (`flow`, `host`, `package`, `rule`) |
+| `target` | non | `flow`, `zone` ou `service` chez Warden, qui le remplit toujours |
 | `expected` / `observed` | recommandé | texte court, comparable d'un run à l'autre |
-| `declared` | oui | le contrôle vient-il d'une déclaration explicite ou d'une règle par défaut |
+| `declared` | non | le flux est-il écrit dans la matrice. Absent sur une zone, `false` n'est jamais une valeur par défaut |
+| `evidence` | non | `probe`, `banner` et `liveness`, le signe de vie de la cible |
 | `references` | non | mapping vers un référentiel, fourni par l'opérateur, jamais inventé par l'outil |
+| `detected_at` | oui | horodatage RFC 3339 avec fuseau |
 
 ### Sur `status`
 

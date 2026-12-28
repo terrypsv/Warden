@@ -1,9 +1,9 @@
 Warden
-Copyright (c) 2026 Terry Passave
-Auteur et titulaire exclusif des droits : Terry Passave
+Copyright (c) 2026 Terry PASSAVE
+Auteur et titulaire exclusif des droits : Terry PASSAVE
 
-Developpe en dehors de tout temps de travail salarie, sur materiel
-personnel appartenant a l'auteur.
+Développé en dehors de tout temps de travail salarié, sur du matériel
+personnel appartenant à l'auteur.
 
 Composants tiers :
-- gopkg.in/yaml.v3 (Apache-2.0 / MIT), utilise sans modification.
+- gopkg.in/yaml.v3 (Apache-2.0 / MIT), utilisé sans modification.

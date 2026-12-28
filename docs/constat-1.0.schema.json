@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Rapport de constats de la suite, version 1.0",
+  "$comment": "Copyright (c) 2026 Terry PASSAVE. Tous droits réservés. Les champs en plus sont admis, le contrat évolue par ajouts.",
+  "type": "object",
+  "required": ["schema_version", "tool", "run", "findings"],
+  "properties": {
+    "schema_version": { "type": "string", "pattern": "^1\\.[0-9]+$" },
+    "tool": {
+      "type": "object",
+      "required": ["name", "version"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "version": { "type": "string" }
+      }
+    },
+    "run": {
+      "type": "object",
+      "required": ["id", "started_at", "finished_at", "host"],
+      "properties": {
+        "id": { "type": "string" },
+        "started_at": { "type": "string", "format": "date-time" },
+        "finished_at": { "type": "string", "format": "date-time" },
+        "host": { "type": "string" },
+        "context": { "type": "object" }
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "title", "category", "severity", "status", "detected_at"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "title": { "type": "string", "minLength": 1 },
+          "description": { "type": "string" },
+          "category": { "type": "string" },
+          "severity": { "type": "string", "enum": ["critical", "high", "medium", "low", "info"] },
+          "status": { "type": "string", "enum": ["fail", "review", "error", "skipped", "pass"] },
+          "target": {
+            "type": "object",
+            "required": ["type", "identifier"],
+            "properties": {
+              "type": { "type": "string" },
+              "identifier": { "type": "string" }
+            }
+          },
+          "expected": { "type": "string" },
+          "observed": { "type": "string" },
+          "remediation": { "type": "string" },
+          "declared": { "type": "boolean" },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["type", "data"],
+              "properties": {
+                "type": { "type": "string" },
+                "data": { "type": "string" }
+              }
+            }
+          },
+          "references": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["framework", "id"],
+              "properties": {
+                "framework": { "type": "string" },
+                "id": { "type": "string" },
+                "title": { "type": "string" }
+              }
+            }
+          },
+          "detected_at": { "type": "string", "format": "date-time" }
+        }
+      }
+    }
+  }
+}

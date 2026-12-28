@@ -386,9 +386,9 @@ de laisser un écouteur en place ou de présenter un rapport comme preuve.
 
 ## Format de rapport
 
-Le JSON produit suit le schéma décrit dans `docs/finding-schema.md`, partagé
-par seize outils de la suite. Acta les agrège sans adaptateur, et son README
-donne la liste à jour.
+Le JSON suit le schéma commun à la suite, décrit dans `docs/finding-schema.md`.
+Des tests valident chaque rapport contre la référence, et Acta les agrège sans
+adaptateur.
 
 ## Validation terrain
 

@@ -71,20 +71,22 @@ type Target struct {
 
 // Finding is a single observation.
 type Finding struct {
-	ID          string      `json:"id"`
-	Title       string      `json:"title"`
-	Description string      `json:"description,omitempty"`
-	Category    string      `json:"category"`
-	Severity    Severity    `json:"severity"`
-	Status      Status      `json:"status"`
-	Target      Target      `json:"target"`
-	Expected    string      `json:"expected,omitempty"`
-	Observed    string      `json:"observed,omitempty"`
-	Remediation string      `json:"remediation,omitempty"`
-	Declared    bool        `json:"declared"`
-	Evidence    []Evidence  `json:"evidence,omitempty"`
-	References  []Reference `json:"references,omitempty"`
-	DetectedAt  time.Time   `json:"detected_at"`
+	ID          string   `json:"id"`
+	Title       string   `json:"title"`
+	Description string   `json:"description,omitempty"`
+	Category    string   `json:"category"`
+	Severity    Severity `json:"severity"`
+	Status      Status   `json:"status"`
+	Target      Target   `json:"target"`
+	Expected    string   `json:"expected,omitempty"`
+	Observed    string   `json:"observed,omitempty"`
+	Remediation string   `json:"remediation,omitempty"`
+	// Declared is nil when the question does not arise, as on a zone: the
+	// contract of the suite forbids false as a mere default.
+	Declared   *bool       `json:"declared,omitempty"`
+	Evidence   []Evidence  `json:"evidence,omitempty"`
+	References []Reference `json:"references,omitempty"`
+	DetectedAt time.Time   `json:"detected_at"`
 }
 
 // Tool identifies the producer of a report.
