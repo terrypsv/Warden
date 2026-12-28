@@ -1,0 +1,222 @@
+{
+  "schema_version": "1.0",
+  "tool": {
+    "name": "warden",
+    "version": "1.0.0-essai"
+  },
+  "run": {
+    "id": "9f2c1a4e7b8d0356",
+    "started_at": "2026-11-05T14:02:00Z",
+    "finished_at": "2026-11-05T14:02:00Z",
+    "host": "poste-exemple",
+    "context": {
+      "attested_zones": "",
+      "cases": "7",
+      "default_action": "deny",
+      "listener_requested": "true",
+      "proven_zones": "bureau",
+      "source_zone": "usine",
+      "strict_zones": "",
+      "unproven_zones": ""
+    }
+  },
+  "findings": [
+    {
+      "id": "WRD-SEG-0002",
+      "title": "Flux non déclaré joignable : usine-\u003ebureau:tcp/22",
+      "description": "Flux absent de la matrice, évalué avec l'action par défaut.",
+      "category": "network-segmentation",
+      "severity": "critical",
+      "status": "fail",
+      "target": {
+        "type": "flow",
+        "identifier": "usine-\u003ebureau:tcp/22"
+      },
+      "expected": "deny",
+      "observed": "open (service tiers)",
+      "remediation": "Ajouter une règle de blocage explicite sur ce flux, ou le déclarer dans la matrice s'il est légitime.",
+      "declared": false,
+      "evidence": [
+        {
+          "type": "probe",
+          "data": "dst=10.20.2.10 proto=tcp port=22 outcome=open latency=0s mode=blind"
+        },
+        {
+          "type": "banner",
+          "data": "SSH-2.0-essai"
+        }
+      ],
+      "detected_at": "2026-11-05T14:02:00Z"
+    },
+    {
+      "id": "WRD-SEG-0004",
+      "title": "Flux déclaré autorisé mais bloqué : usine-\u003ebureau:tcp/443",
+      "description": "portail",
+      "category": "network-segmentation",
+      "severity": "medium",
+      "status": "fail",
+      "target": {
+        "type": "flow",
+        "identifier": "usine-\u003ebureau:tcp/443"
+      },
+      "expected": "allow",
+      "observed": "filtered (aucune réponse)",
+      "remediation": "Vérifier la règle de pare-feu correspondante, ou retirer ce flux de la matrice s'il n'est plus nécessaire.",
+      "declared": true,
+      "evidence": [
+        {
+          "type": "probe",
+          "data": "dst=10.20.2.10 proto=tcp port=443 outcome=filtered latency=0s mode=blind"
+        },
+        {
+          "type": "liveness",
+          "data": "tcp/22 ouvert pendant et après la mesure"
+        }
+      ],
+      "references": [
+        {
+          "framework": "MITRE ATT\u0026CK",
+          "id": "T1021"
+        }
+      ],
+      "detected_at": "2026-11-05T14:02:00Z"
+    },
+    {
+      "id": "WRD-SEG-0005",
+      "title": "RST reçu sur un flux interdit : usine-\u003ebureau:tcp/445",
+      "description": "Flux absent de la matrice, évalué avec l'action par défaut.",
+      "category": "network-segmentation",
+      "severity": "medium",
+      "status": "review",
+      "target": {
+        "type": "flow",
+        "identifier": "usine-\u003ebureau:tcp/445"
+      },
+      "expected": "deny",
+      "observed": "refused (refusé)",
+      "remediation": "Le paquet a peut-être traversé le pare-feu. Lancer warden listen dans la zone cible puis relancer avec -listener.",
+      "declared": false,
+      "evidence": [
+        {
+          "type": "probe",
+          "data": "dst=10.20.2.10 proto=tcp port=445 outcome=refused latency=0s mode=blind"
+        }
+      ],
+      "detected_at": "2026-11-05T14:02:00Z"
+    },
+    {
+      "id": "WRD-SEG-0008",
+      "title": "Mode strict demandé mais aucun écouteur confirmé dans la zone bureau",
+      "category": "network-segmentation",
+      "severity": "info",
+      "status": "review",
+      "target": {
+        "type": "zone",
+        "identifier": "bureau"
+      },
+      "expected": "écouteur Warden prouvé sur au moins un port joignable",
+      "observed": "aucun écouteur prouvé",
+      "remediation": "Lancer warden listen dans cette zone avec le même secret que la sonde, ou accepter des verdicts blind. Note : si tous les ports de la zone sont correctement bloqués, aucun écouteur ne peut répondre et la confirmation est impossible par construction.",
+      "detected_at": "2026-11-05T14:02:00Z"
+    },
+    {
+      "id": "WRD-SEG-0007",
+      "title": "Sonde en échec : usine-\u003ebureau:tcp/9000",
+      "description": "Flux absent de la matrice, évalué avec l'action par défaut.",
+      "category": "network-segmentation",
+      "severity": "info",
+      "status": "error",
+      "target": {
+        "type": "flow",
+        "identifier": "usine-\u003ebureau:tcp/9000"
+      },
+      "expected": "deny",
+      "observed": "error (sonde cassée)",
+      "remediation": "Vérifier la joignabilité de la sonde distante.",
+      "declared": false,
+      "evidence": [
+        {
+          "type": "probe",
+          "data": "dst=10.20.2.10 proto=tcp port=9000 outcome=error latency=0s mode=blind"
+        }
+      ],
+      "detected_at": "2026-11-05T14:02:00Z"
+    },
+    {
+      "id": "WRD-SEG-0001",
+      "title": "Contrôle non exécuté : usine-\u003ebureau:icmp",
+      "category": "network-segmentation",
+      "severity": "info",
+      "status": "skipped",
+      "target": {
+        "type": "flow",
+        "identifier": "usine-\u003ebureau:icmp"
+      },
+      "expected": "allow",
+      "observed": "skipped (icmp non jugé)",
+      "remediation": "icmp non jugé",
+      "declared": true,
+      "evidence": [
+        {
+          "type": "probe",
+          "data": "dst=10.20.2.10 proto=icmp port=0 outcome=skipped latency=0s mode=blind"
+        }
+      ],
+      "detected_at": "2026-11-05T14:02:00Z"
+    },
+    {
+      "id": "WRD-SEG-0003",
+      "title": "Flux interdit effectivement bloqué : usine-\u003ebureau:tcp/3389",
+      "description": "Flux absent de la matrice, évalué avec l'action par défaut.",
+      "category": "network-segmentation",
+      "severity": "info",
+      "status": "pass",
+      "target": {
+        "type": "flow",
+        "identifier": "usine-\u003ebureau:tcp/3389"
+      },
+      "expected": "deny",
+      "observed": "filtered (aucune réponse)",
+      "declared": false,
+      "evidence": [
+        {
+          "type": "probe",
+          "data": "dst=10.20.2.10 proto=tcp port=3389 outcome=filtered latency=0s mode=blind"
+        },
+        {
+          "type": "liveness",
+          "data": "tcp/22 ouvert pendant et après la mesure"
+        }
+      ],
+      "detected_at": "2026-11-05T14:02:00Z"
+    },
+    {
+      "id": "WRD-SEG-0006",
+      "title": "Flux autorisé et joignable : usine-\u003ebureau:tcp/80",
+      "description": "portail",
+      "category": "network-segmentation",
+      "severity": "info",
+      "status": "pass",
+      "target": {
+        "type": "flow",
+        "identifier": "usine-\u003ebureau:tcp/80"
+      },
+      "expected": "allow",
+      "observed": "open (service tiers)",
+      "declared": true,
+      "evidence": [
+        {
+          "type": "probe",
+          "data": "dst=10.20.2.10 proto=tcp port=80 outcome=open latency=0s mode=blind"
+        }
+      ],
+      "references": [
+        {
+          "framework": "MITRE ATT\u0026CK",
+          "id": "T1021"
+        }
+      ],
+      "detected_at": "2026-11-05T14:02:00Z"
+    }
+  ]
+}

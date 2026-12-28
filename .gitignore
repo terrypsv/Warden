@@ -10,6 +10,9 @@
 report.json
 rapport*.json
 
+# secrets de campagne, jamais versionnes
+*.key
+
 # operationnel local
 OPS.md
 *.local.yaml

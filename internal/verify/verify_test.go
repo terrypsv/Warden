@@ -185,7 +185,7 @@ func TestOpenOnDeniedFlowIsCriticalLeak(t *testing.T) {
 	if leak.Status != finding.StatusFail || leak.Severity != finding.SeverityCritical {
 		t.Errorf("constat = %q / %q, want fail / critical", leak.Status, leak.Severity)
 	}
-	if leak.Declared {
+	if leak.Declared == nil || *leak.Declared {
 		t.Error("445 n'est pas declare dans la matrice")
 	}
 	if got["red->lan:tcp/80"].Status != finding.StatusPass {

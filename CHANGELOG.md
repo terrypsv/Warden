@@ -1,5 +1,18 @@
 # Journal des versions
 
+## Non publié
+
+### Corrigé
+
+- Dans le rapport JSON, `declared` n'est plus écrit sur les constats de zone. Il y
+  valait `false` par défaut, ce que le contrat de la suite interdit.
+
+### Changé
+
+- La copie du schéma de constat est celle de la référence de la suite, scellée par
+  un test. Un rapport complet est figé, tout changement de format se voit.
+- Accents rétablis dans le NOTICE, la matrice d'exemple et le schéma.
+
 ## 1.7.2 - 2026-12-28
 
 Le programme ne change pas.

@@ -274,7 +274,7 @@ func Report(services []Service, from, version string) *finding.Report {
 			Observed:    "port ouvert, non déclaré",
 			Remediation: "Déclarer ce flux avec l'action qui correspond à l'intention réelle, " +
 				"ou fermer le service s'il n'a pas lieu d'être joignable depuis cette zone.",
-			Declared: false,
+			Declared: new(false),
 			Evidence: evidence,
 		})
 	}
