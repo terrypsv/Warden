@@ -2,6 +2,7 @@ Warden vérifie que les zones d'un réseau sont cloisonnées comme déclaré.
 
   warden validate   contrôler la matrice
   warden plan       lister les passages qui seront sondés
+  warden secret     créer le secret partagé avec les écouteurs
   warden listen     ouvrir des écouteurs dans une zone cible
   warden preflight  vérifier que les écouteurs répondent
   warden verify     mesurer et comparer à la matrice
@@ -12,9 +13,9 @@ Exemples
   warden discover -matrix zones.yaml -from red -to dmz
 
 Mesure stricte, avec un écouteur dans chaque zone cible
-  warden listen -token campagne7 -duration 10m
-  warden preflight -matrix zones.yaml -from red -token campagne7
-  warden verify -matrix zones.yaml -from red -listener -token campagne7
+  warden secret -out campagne.key
+  warden listen -secret-file campagne.key -duration 10m
+  warden verify -matrix zones.yaml -from red -listener -secret-file campagne.key
 
 Codes de sortie
   0 conforme, 1 usage, 2 erreur d'exécution, 3 écarts trouvés, 130 interrompu

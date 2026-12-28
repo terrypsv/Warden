@@ -30,6 +30,12 @@
 - [x] Fuzzing des entrées, analyse de sécurité et six plateformes en CI
 - [x] Modèle de menace
 
+## v1.4.0 à v1.6.0 - des verdicts prouvés
+
+- [x] Affichage par frontière, messages en français
+- [x] Signe de vie de la cible exigé avant de conclure à un blocage
+- [x] Écouteur prouvé par défi et réponse
+
 ## v2.0.0 - agents par zone
 
 - [ ] Agent `warden agent` avec canal de contrôle authentifié

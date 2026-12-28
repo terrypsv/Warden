@@ -7,7 +7,6 @@
 package probe
 
 import (
-	"bytes"
 	"context"
 	"crypto/subtle"
 	"errors"
@@ -85,8 +84,12 @@ type TCPProber struct {
 	Timeout time.Duration
 	// BannerTimeout bounds the wait for a listener banner.
 	BannerTimeout time.Duration
-	// ExpectToken, when set, must match the token presented by the listener.
-	// Empty accepts any well-formed warden banner.
+	// Secret, when set, is what a listener must prove it holds.
+	Secret string
+	// TrustBanner accepts the older banner, which anyone who reached the
+	// listener once can copy. It is an identifier, not a proof.
+	TrustBanner bool
+	// ExpectToken, when set, must match the token of a trusted banner.
 	ExpectToken string
 }
 
@@ -111,16 +114,17 @@ func (p TCPProber) Check(ctx context.Context, host, proto string, port int) Resu
 	elapsed := time.Since(start)
 
 	if err == nil {
+		defer func() { _ = conn.Close() }()
 		banner := readBanner(conn, p.bannerTimeout())
-		_ = conn.Close()
-		_, listenerVersion, _ := ParseBanner(banner)
-		return Result{
-			Outcome:           OutcomeOpen,
-			Latency:           elapsed,
-			Banner:            banner,
-			ListenerConfirmed: MatchBanner(banner, p.ExpectToken),
-			ListenerVersion:   listenerVersion,
+		res := Result{Outcome: OutcomeOpen, Latency: elapsed, Banner: banner}
+		switch {
+		case p.Secret != "":
+			res.ListenerVersion, res.ListenerConfirmed = challengeListener(conn, banner, p.Secret)
+		case p.TrustBanner && MatchBanner(banner, p.ExpectToken):
+			_, res.ListenerVersion, _ = ParseBanner(banner)
+			res.ListenerConfirmed = true
 		}
+		return res
 	}
 	outcome := Classify(err)
 	if outcome == OutcomeFiltered && !hasRoute(host) {
@@ -211,23 +215,10 @@ func MatchBanner(banner, expectToken string) bool {
 // terminal would interpret already neutralised. Failure to read is not an
 // error: most real services wait for the client.
 func readBanner(conn net.Conn, timeout time.Duration) string {
-	if err := conn.SetReadDeadline(time.Now().Add(timeout)); err != nil {
+	if err := conn.SetDeadline(time.Now().Add(timeout)); err != nil {
 		return ""
 	}
-	// One Read may return half a line: TCP does not preserve write boundaries.
-	buf := make([]byte, 0, bannerMaxBytes)
-	for len(buf) < cap(buf) && !bytes.ContainsAny(buf, "\r\n") {
-		n, err := conn.Read(buf[len(buf):cap(buf)])
-		buf = buf[:len(buf)+n]
-		if err != nil {
-			break
-		}
-	}
-	line := string(buf)
-	if i := strings.IndexAny(line, "\r\n"); i >= 0 {
-		line = line[:i]
-	}
-	return Visible(strings.TrimSpace(line))
+	return Visible(strings.TrimSpace(readLine(conn, bannerMaxBytes)))
 }
 
 // Classify maps a dial error onto an outcome. The system error code decides

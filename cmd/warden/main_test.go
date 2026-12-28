@@ -11,6 +11,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -19,8 +20,6 @@ import (
 	"github.com/terrypsv/Warden/internal/listen"
 	"github.com/terrypsv/Warden/internal/probe"
 )
-
-const token = "jeton-de-test"
 
 type result struct {
 	code        int
@@ -84,14 +83,20 @@ func service(t *testing.T, text string) int {
 	return ln.Addr().(*net.TCPAddr).Port
 }
 
+func itoa(n int) string { return strconv.Itoa(n) }
+
 // listener runs the real warden listener and returns once it is bound.
-func listener(t *testing.T) int {
+func listener(t *testing.T, secretPath string) int {
 	t.Helper()
+	secret, err := readSecret(secretPath)
+	if err != nil {
+		t.Fatal(err)
+	}
 	port := freePort(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	ready, done := make(chan struct{}, 1), make(chan error, 1)
 	go func() {
-		done <- listen.Serve(ctx, "127.0.0.1", []int{port}, token, version, func(format string, _ ...any) {
+		done <- listen.Serve(ctx, listen.Config{Addr: "127.0.0.1", Ports: []int{port}, Secret: secret, Version: version}, func(format string, _ ...any) {
 			if strings.HasPrefix(format, "écoute sur") {
 				ready <- struct{}{}
 			}
@@ -130,25 +135,31 @@ func readReport(t *testing.T, path string) finding.Report {
 }
 
 func TestStrictModeEndToEnd(t *testing.T) {
-	matrix := matrixFile(t, "allow", listener(t))
+	key := secretFile(t)
+	matrix := matrixFile(t, "allow", listener(t, key))
 	report := filepath.Join(t.TempDir(), "rapport.json")
 
-	ready := warden(t.Context(), "preflight", "-matrix", matrix, "-from", "source", "-no-locality-check", "-timeout", "30s", "-token", token)
-	if ready.code != exitOK || !strings.Contains(ready.out, "écouteur confirmé") {
+	ready := warden(t.Context(), "preflight", "-matrix", matrix, "-from", "source", "-no-locality-check", "-timeout", "30s", "-secret-file", key)
+	if ready.code != exitOK || !strings.Contains(ready.out, "écouteur prouvé") {
 		t.Fatalf("preflight: %+v", ready)
 	}
-	got := warden(t.Context(), verifyArgs(matrix, report, "-listener", "-token", token, "-timeout", "30s")...)
+	got := warden(t.Context(), verifyArgs(matrix, report, "-listener", "-secret-file", key, "-timeout", "30s")...)
 	if got.code != exitOK {
 		t.Fatalf("verify: %+v", got)
 	}
 	run := readReport(t, report).Run.Context
-	if run["strict_zones"] != "cible" || run["locality_check"] != "disabled" {
+	if run["listener_proof"] != "challenge" || run["strict_zones"] != "cible" || run["locality_check"] != "disabled" {
 		t.Errorf("contexte = %v", run)
 	}
 }
 
 // Un écouteur lent reste un écouteur: l'attente suit -timeout.
 func TestSlowListenerIsStillConfirmed(t *testing.T) {
+	key := secretFile(t)
+	secret, err := readSecret(key)
+	if err != nil {
+		t.Fatal(err)
+	}
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -161,12 +172,12 @@ func TestSlowListenerIsStillConfirmed(t *testing.T) {
 				return
 			}
 			time.Sleep(probe.DefaultBannerTimeout + 300*time.Millisecond)
-			_, _ = io.WriteString(conn, probe.Banner(token, version))
+			_ = probe.Prove(conn, secret, version, 30*time.Second)
 			_ = conn.Close()
 		}
 	}()
 	matrix := matrixFile(t, "allow", ln.Addr().(*net.TCPAddr).Port)
-	args := []string{"-matrix", matrix, "-from", "source", "-no-locality-check", "-timeout", "30s", "-token", token}
+	args := []string{"-matrix", matrix, "-from", "source", "-no-locality-check", "-timeout", "30s", "-secret-file", key}
 	if got := warden(t.Context(), append([]string{"preflight"}, args...)...); got.code != exitOK {
 		t.Errorf("preflight: %+v", got)
 	}
@@ -192,7 +203,7 @@ func TestWithoutListenerRefusalStaysReview(t *testing.T) {
 	matrix := matrixFile(t, "deny", freePort(t))
 	report := filepath.Join(t.TempDir(), "rapport.json")
 
-	got := warden(t.Context(), verifyArgs(matrix, report, "-listener", "-token", token)...)
+	got := warden(t.Context(), verifyArgs(matrix, report, "-listener", "-secret-file", secretFile(t))...)
 	if got.code != exitOK {
 		t.Fatalf("verify: %+v", got)
 	}
@@ -224,9 +235,14 @@ func TestUsageErrorsExitOne(t *testing.T) {
 		{"listen", "-ports", "0"},
 		{"validate", "-matrix", matrix, "-color", "arc-en-ciel"},
 		{"listen", "-ports", "9", "-token", "deux mots"},
+		{"listen", "-ports", "9", "-token", "a", "-secret-file", "b"},
+		{"preflight", "-matrix", matrix, "-from", "source"},
+		{"verify", "-matrix", matrix, "-from", "source", "-listener"},
+		{"verify", "-matrix", matrix, "-from", "source", "-listener", "-token", "a"},
+		{"secret"},
 		{"listen", "-ports", "9", "-duration", "-1s"},
 	}
-	for _, name := range []string{"validate", "plan", "preflight", "verify", "discover", "listen"} {
+	for _, name := range []string{"validate", "plan", "preflight", "verify", "discover", "listen", "secret"} {
 		cases = append(cases, []string{name, "-inconnu"})
 	}
 	for _, args := range cases {
@@ -245,6 +261,9 @@ func TestRuntimeErrorsExitTwo(t *testing.T) {
 		args := []string{name, "-matrix", absent}
 		if name != "validate" {
 			args = append(args, "-from", "source")
+		}
+		if name == "preflight" {
+			args = append(args, "-trust-banner")
 		}
 		if got := warden(t.Context(), args...); got.code != exitRuntime {
 			t.Errorf("%s: %+v", name, got)

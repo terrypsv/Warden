@@ -62,7 +62,7 @@ func TestCheckReadsASplitBanner(t *testing.T) {
 		_ = conn.Close()
 	}()
 
-	res := TCPProber{Timeout: time.Second, BannerTimeout: slow, ExpectToken: "jeton"}.
+	res := TCPProber{Timeout: time.Second, BannerTimeout: slow, TrustBanner: true, ExpectToken: "jeton"}.
 		Check(context.Background(), "127.0.0.1", "tcp", ln.Addr().(*net.TCPAddr).Port)
 	if !res.ListenerConfirmed || res.ListenerVersion != "1.3.0" {
 		t.Errorf("résultat = %+v", res)

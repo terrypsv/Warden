@@ -204,9 +204,9 @@ func (a *app) showVerify(report *finding.Report, from string, listenerRequested 
 		}
 		if listenerRequested {
 			if strict[b.zone] {
-				summary += ", écouteur confirmé"
+				summary += ", écouteur " + map[bool]string{true: "annoncé sans preuve", false: "prouvé"}[report.Run.Context["listener_proof"] == "banner"]
 			} else {
-				summary += ", écouteur non confirmé"
+				summary += ", écouteur non prouvé"
 			}
 		}
 		fmt.Fprintf(a.out, "\n%s   %s\n", s.Bold(s.Border(from, b.barrier(), b.zone)),
@@ -266,11 +266,15 @@ func (a *app) gapRows(gaps []crossing) [][]console.Cell {
 	return rows
 }
 
+// quoted shows a path between quotes, as it is typed: doubling the
+// backslashes of a Windows path would make it impossible to copy.
+func quoted(path string) string { return `"` + probe.Visible(path) + `"` }
+
 func (a *app) footer(report *finding.Report, out string) {
 	fmt.Fprintf(a.out, "\n%s\n", a.style.Dim(fmt.Sprintf("Warden %s, mesure %s du %s",
 		version, report.Run.ID, report.Run.StartedAt.Local().Format("2006-01-02 à 15:04"))))
 	if out != "" {
-		fmt.Fprintf(a.out, "%s\n", a.style.Dim(fmt.Sprintf("Rapport %q", out)))
+		fmt.Fprintf(a.out, "%s\n", a.style.Dim("Rapport "+quoted(out)))
 	}
 }
 
@@ -321,16 +325,20 @@ func (a *app) showPlan(cases []matrix.Case, from string) {
 	}
 }
 
-func (a *app) showPreflight(statuses []verify.ZoneStatus, from string) (missing int) {
+func (a *app) showPreflight(statuses []verify.ZoneStatus, from string, proven bool) (missing int) {
 	s := a.style
 	rows := make([][]console.Cell, 0, len(statuses))
 	drift := false
+	state := "écouteur annoncé"
+	if proven {
+		state = "écouteur prouvé"
+	}
 	for _, st := range statuses {
-		row := []console.Cell{{Text: st.Zone}, {Text: "écouteur confirmé"}, {Text: "tcp/" + strconv.Itoa(st.Port)}}
+		row := []console.Cell{{Text: st.Zone}, {Text: state}, {Text: "tcp/" + strconv.Itoa(st.Port)}}
 		switch {
 		case !st.Confirmed:
 			missing++
-			row = []console.Cell{{Text: st.Zone}, {Text: "sans réponse", Paint: s.Doubt},
+			row = []console.Cell{{Text: st.Zone}, {Text: "non prouvé", Paint: s.Doubt},
 				{Text: console.Count(st.Tried, "port essayé", "ports essayés")}}
 		case st.Version == "":
 			row = append(row, console.Cell{Text: "version inconnue", Paint: s.Doubt})
@@ -355,7 +363,7 @@ func (a *app) showPreflight(statuses []verify.ZoneStatus, from string) (missing 
 		fmt.Fprintf(a.out, "\nLa sonde est en version %s. Installer la même version des deux côtés.\n", version)
 	}
 	if missing > 0 {
-		fmt.Fprintln(a.out, "\nUne zone sans réponse est mesurée sans preuve d'écouteur. C'est normal\nquand le pare-feu bloque tous ses ports.")
+		fmt.Fprintln(a.out, "\nSans écouteur prouvé, la zone n'a pas de mode strict. C'est normal quand le\npare-feu bloque tous ses ports. Sinon, comparer le secret des deux côtés.")
 	}
 	return missing
 }
@@ -407,6 +415,7 @@ func usage(w io.Writer) {
 
   warden validate   contrôler la matrice
   warden plan       lister les passages qui seront sondés
+  warden secret     créer le secret partagé avec les écouteurs
   warden listen     ouvrir des écouteurs dans une zone cible
   warden preflight  vérifier que les écouteurs répondent
   warden verify     mesurer et comparer à la matrice
@@ -417,9 +426,9 @@ Exemples
   warden discover -matrix zones.yaml -from red -to dmz
 
 Mesure stricte, avec un écouteur dans chaque zone cible
-  warden listen -token campagne7 -duration 10m
-  warden preflight -matrix zones.yaml -from red -token campagne7
-  warden verify -matrix zones.yaml -from red -listener -token campagne7
+  warden secret -out campagne.key
+  warden listen -secret-file campagne.key -duration 10m
+  warden verify -matrix zones.yaml -from red -listener -secret-file campagne.key
 
 Codes de sortie
   0 conforme, 1 usage, 2 erreur d'exécution, 3 écarts trouvés, 130 interrompu
