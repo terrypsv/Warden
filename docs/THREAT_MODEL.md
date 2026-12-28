@@ -129,6 +129,21 @@ tout autre détecteur doit la voir, et son silence est en soi un constat.
 - viser une zone à la fois avec `-to`, réduire `-parallel` et `-ports`
 - ne sonder que des réseaux pour lesquels on a une autorisation écrite
 
+### La publication
+
+Un binaire modifié avant d'arriver chez l'opérateur peut rendre n'importe quel
+verdict.
+
+| Abus | Mitigation |
+|------|------------|
+| Modifier un fichier en route | L'installeur vérifie l'empreinte SHA-256 avant usage. |
+| Remplacer un fichier sur la page de la version, avec ses empreintes | La signature Sigstore ne vaut que pour le workflow de publication de ce dépôt. Elle se vérifie à la main, l'installeur ne le fait pas. |
+| Glisser du code par un outil de la CI | Les outils tiers tournent dans un job sans droit de signer ni de publier. Le job qui signe n'exécute aucun code du dépôt. |
+| Compiler autre chose que le code publié | La construction est reproductible, chacun peut refaire le binaire et comparer. |
+
+**Limite assumée.** Qui prend le contrôle du compte GitHub peut publier une
+version signée. La signature dit d'où vient le binaire, pas que le code est sain.
+
 ### Les entrées de l'opérateur
 
 La matrice et les listes de ports sont fournies par l'opérateur, mais une

@@ -1,5 +1,24 @@
 # Journal des versions
 
+## 1.7.1 - 2026-12-28
+
+Le programme ne change pas, seule sa publication change.
+
+### Sécurité
+
+- Chaque fichier publié porte une signature Sigstore et une attestation de
+  provenance, à vérifier avec `gh attestation verify`.
+- L'inventaire des composants est joint au format CycloneDX, signé lui aussi.
+- La signature se fait dans un job séparé, qui n'exécute aucun code du dépôt ni
+  aucun outil tiers.
+- La construction est reproductible, le README donne les commandes pour refaire
+  un binaire et comparer son empreinte.
+
+### Changé
+
+- Les notes de chaque version viennent de ce journal. Une version qui n'y figure
+  pas ne peut plus être publiée.
+
 ## 1.7.0 - 2026-12-28
 
 ### Ajouté
@@ -142,6 +161,7 @@ Cette version ferme la phase 1 de la feuille de route, un outil fiable et sûr.
 - Actions épinglées par empreinte de commit, suivies chaque mois.
 - La publication compile avec la version de Go déclarée par le module.
 
+[1.7.1](https://github.com/terrypsv/Warden/compare/v1.7.0...v1.7.1)
 [1.7.0](https://github.com/terrypsv/Warden/compare/v1.6.0...v1.7.0)
 [1.6.0](https://github.com/terrypsv/Warden/compare/v1.5.0...v1.6.0)
 [1.5.0](https://github.com/terrypsv/Warden/compare/v1.4.0...v1.5.0)

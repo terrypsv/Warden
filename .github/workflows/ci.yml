@@ -119,7 +119,7 @@ jobs:
         run: |
           test -x installer.sh
           bash -n installer.sh
-          if command -v shellcheck; then shellcheck installer.sh; fi
+          if command -v shellcheck; then shellcheck installer.sh scripts/notes.sh; fi
           ./installer.sh --help
           if ./installer.sh --inconnue; then echo 'option inconnue acceptée'; exit 1; fi
           if sudo bash ./installer.sh; then echo 'sudo accepté'; exit 1; fi
