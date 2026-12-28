@@ -33,31 +33,64 @@ rapportés en `skipped` : depuis l'émetteur seul, le silence signifie à la foi
 "bloqué" et "aucun service", donc les juger serait mentir. Ils arrivent avec
 l'agent récepteur.
 
-## Installation
+## Installer
 
-Récupérer le binaire de la dernière release, vérifier la somme de contrôle,
-puis l'installer. Sans numéro de version passé en argument, `gh release download`
-prend toujours la release la plus récente, la commande ne se périme donc pas :
+L'installeur pose la commande `warden` pour votre compte, sans droits
+d'administration. Il télécharge le binaire de la dernière version, vérifie son
+empreinte SHA-256, puis contrôle que la commande répond.
 
-```bash
-gh release download --repo terrypsv/Warden --pattern 'warden_*_linux_amd64' --pattern SHA256SUMS
-sha256sum -c SHA256SUMS --ignore-missing
-sudo install -m 755 warden_*_linux_amd64 /usr/local/bin/warden
-warden version
-```
-
-Pour un autre système, remplacer `linux_amd64` par `linux_arm64`,
-`darwin_amd64`, `darwin_arm64`, `windows_amd64.exe` ou `windows_arm64.exe`. Les
-binaires sont aussi sur la page
-[Releases](https://github.com/terrypsv/Warden/releases).
-
-Depuis les sources :
+**Linux et macOS**, dans `~/.local/bin`. Il faut `curl` ou `wget`.
 
 ```bash
-go build -o warden ./cmd/warden
+curl -fsSLO https://github.com/terrypsv/Warden/releases/latest/download/installer.sh
+bash installer.sh
 ```
 
-Ou `make check` pour tout enchaîner (fmt, vet, test, build).
+**Windows**, dans `%USERPROFILE%\.local\bin`, ajouté au PATH de votre compte
+s'il y manque.
+
+```powershell
+Invoke-WebRequest -UseBasicParsing https://github.com/terrypsv/Warden/releases/latest/download/installer.ps1 -OutFile installer.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\installer.ps1
+```
+
+Si `~/.local/bin` manque au PATH sous Linux ou macOS, l'installeur affiche la
+ligne à lancer. Il prévient aussi quand une autre commande `warden` passe avant.
+
+| Linux et macOS | Windows | Effet |
+|----------------|---------|-------|
+| `--version 1.7.0` | `-Version 1.7.0` | Installe cette version, pour garder la sonde et les écouteurs au même niveau. |
+| `--dev` | `-Dev` | Commande liée à un clone du dépôt, demande Go. |
+| `--help` | `-Help` | Affiche l'aide. |
+
+L'empreinte protège d'un téléchargement abîmé ou modifié en route. Elle vient de
+la même page que le binaire, elle ne prouve donc pas qui l'a publié.
+
+**Zone sans accès à Internet.** Copier le binaire depuis une machine du même
+système, `scp ~/.local/bin/warden machine:` par exemple.
+
+## Lancer
+
+```bash
+warden help
+```
+
+## Mettre à jour
+
+Relancer l'installeur. Avec `--dev`, un `git pull` suffit. Mettre à jour la sonde
+et les écouteurs ensemble.
+
+## Désinstaller
+
+```bash
+rm ~/.local/bin/warden
+```
+
+```powershell
+Remove-Item "$HOME\.local\bin\warden.exe"
+```
+
+Avec `-Dev`, le fichier s'appelle `warden.cmd`.
 
 ## Compatibilité
 
@@ -70,20 +103,18 @@ Ou `make check` pour tout enchaîner (fmt, vet, test, build).
 Les versions minimales sont celles de Go 1.27, qui compile les binaires. Les
 tests tournent en CI sur ces six combinaisons.
 
-Les binaires ne sont pas signés. Après vérification de la somme de contrôle,
-Windows peut afficher SmartScreen (« Informations complémentaires », puis
-« Exécuter quand même »), et macOS met le fichier en quarantaine :
-
-```bash
-xattr -d com.apple.quarantine warden_*_darwin_*
-```
+Les binaires ne sont pas signés. L'installeur s'en charge sans avertissement. Un
+binaire téléchargé avec un navigateur peut déclencher SmartScreen sous Windows,
+et macOS le met en quarantaine, à lever par
+`xattr -d com.apple.quarantine <fichier>` après avoir vérifié son empreinte.
 
 ## Utilisation
 
-```bash
-cp configs/matrix.example.yaml configs/matrix.yaml
-# adapter zones, sondes et flux
+Partir de la matrice d'exemple,
+[`configs/matrix.example.yaml`](configs/matrix.example.yaml), et adapter les zones,
+les sondes et les flux.
 
+```bash
 warden validate -matrix configs/matrix.yaml
 warden plan     -matrix configs/matrix.yaml -from red
 warden verify   -matrix configs/matrix.yaml -from red -out rapport.json

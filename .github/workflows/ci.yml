@@ -96,3 +96,64 @@ jobs:
             echo "$target"
             GOOS="${target%/*}" GOARCH="${target#*/}" go build -trimpath -o /dev/null ./cmd/warden
           done
+
+  # Les installeurs s'essaient pour de vrai, contre la dernière version publiée
+  # puis contre ce clone.
+  installer-unix:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: syntaxe et options
+        run: |
+          test -x installer.sh
+          bash -n installer.sh
+          if command -v shellcheck; then shellcheck installer.sh; fi
+          ./installer.sh --help
+          if ./installer.sh --inconnue; then echo 'option inconnue acceptée'; exit 1; fi
+          if sudo bash ./installer.sh; then echo 'sudo accepté'; exit 1; fi
+
+      - name: installation
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          ./installer.sh
+          "$HOME/.local/bin/warden" --version
+          ./installer.sh --dev
+          test "$("$HOME/.local/bin/warden" --version)" = "Warden dev par Terry PASSAVE"
+          cd /tmp && "$HOME/.local/bin/warden" validate -matrix "$GITHUB_WORKSPACE/configs/matrix.example.yaml"
+
+  # Les machines Windows de GitHub tournent en administrateur, ce que le script
+  # refuse. L'installation elle-même se valide donc hors de la CI.
+  installer-windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: syntaxe et options
+        shell: powershell
+        run: |
+          $erreurs = $null
+          [void][Management.Automation.Language.Parser]::ParseFile("$PWD\installer.ps1", [ref]$null, [ref]$erreurs)
+          if ($erreurs) { $erreurs; exit 1 }
+          $octets = [IO.File]::ReadAllBytes("$PWD\installer.ps1")
+          if ($octets[0] -ne 0xEF -or $octets[1] -ne 0xBB -or $octets[2] -ne 0xBF) { 'BOM UTF-8 absent'; exit 1 }
+          foreach ($cas in @('-Help', 0), @('-Inconnue', 1), @('', 1)) {
+            $options = @($cas[0] | Where-Object { $_ })
+            powershell -NoProfile -ExecutionPolicy Bypass -File .\installer.ps1 @options
+            if ($LASTEXITCODE -ne $cas[1]) { "code $LASTEXITCODE pour '$($cas[0])', attendu $($cas[1])"; exit 1 }
+          }
+          exit 0

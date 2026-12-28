@@ -59,9 +59,10 @@ jobs:
           done
 
       - name: sommes de controle
-        working-directory: dist
         run: |
-          sha256sum warden_* > SHA256SUMS
+          cp installer.sh installer.ps1 dist/
+          cd dist
+          sha256sum warden_* installer.* > SHA256SUMS
           cat SHA256SUMS
 
       - name: publication

@@ -1,5 +1,15 @@
 # Journal des versions
 
+## 1.7.0 - 2026-12-28
+
+### Ajouté
+
+- `installer.sh` pour Linux et macOS, `installer.ps1` pour Windows, joints à
+  chaque version. Installation pour le compte courant, sans `sudo` ni droits
+  d'administration, empreinte SHA-256 vérifiée avant usage.
+- `--version` pour choisir une version, `--dev` pour lier la commande à un clone.
+- Avertissement quand une autre commande `warden` passe avant dans le PATH.
+
 ## 1.6.0 - 2026-12-28
 
 ### Sécurité
@@ -132,6 +142,7 @@ Cette version ferme la phase 1 de la feuille de route, un outil fiable et sûr.
 - Actions épinglées par empreinte de commit, suivies chaque mois.
 - La publication compile avec la version de Go déclarée par le module.
 
+[1.7.0](https://github.com/terrypsv/Warden/compare/v1.6.0...v1.7.0)
 [1.6.0](https://github.com/terrypsv/Warden/compare/v1.5.0...v1.6.0)
 [1.5.0](https://github.com/terrypsv/Warden/compare/v1.4.0...v1.5.0)
 [1.4.0](https://github.com/terrypsv/Warden/compare/v1.3.0...v1.4.0)
