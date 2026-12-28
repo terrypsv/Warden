@@ -384,6 +384,8 @@ rend les mesures non ambiguës.
 tenter contre Warden, ce qui l'en empêche et les limites assumées. À lire avant
 de laisser un écouteur en place ou de présenter un rapport comme preuve.
 
+Pour signaler une faille en privé, voir [SECURITY.md](SECURITY.md).
+
 ## Format de rapport
 
 Le JSON suit le schéma commun à la suite, décrit dans `docs/finding-schema.md`.
