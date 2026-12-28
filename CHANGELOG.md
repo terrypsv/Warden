@@ -2,6 +2,10 @@
 
 ## Non publié
 
+### Ajouté
+
+- `SECURITY.md`, politique de signalement des failles, avec un canal privé sur GitHub.
+
 ### Corrigé
 
 - Dans le rapport JSON, `declared` n'est plus écrit sur les constats de zone. Il y
