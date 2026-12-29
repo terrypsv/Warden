@@ -82,6 +82,11 @@ type Zone struct {
 	Probe  string `yaml:"probe"`
 	Family Family `yaml:"family"`
 	Note   string `yaml:"note"`
+	// CIDR6 and Probe6 give an IPv4 zone its IPv6 side. Both sides are then
+	// measured, with separate verdicts: a host is often filtered on one
+	// family and forgotten on the other.
+	CIDR6  string `yaml:"cidr6"`
+	Probe6 string `yaml:"probe6"`
 	// Witness is a TCP port of the probe address that must answer whenever
 	// the matrix allows it, proving that the target is up.
 	Witness int `yaml:"witness"`
@@ -89,6 +94,30 @@ type Zone struct {
 	// isolated that no port can prove it. It is copied into the report.
 	Attested string `yaml:"attested"`
 }
+
+// ipv6Suffix names the IPv6 side of a zone wherever zones are listed. No
+// declared zone may end with it.
+const ipv6Suffix = "/ipv6"
+
+// Segments returns the zone as it has to be measured: one entry per family.
+// The IPv6 side is a zone of its own, so nothing proven on one family, a
+// listener or a sign of life, is ever credited to the other.
+func (z Zone) Segments() []Zone {
+	if z.Probe6 == "" {
+		return []Zone{z}
+	}
+	six := z
+	six.Name, six.CIDR, six.Probe, six.Family = z.Name+ipv6Suffix, z.CIDR6, z.Probe6, FamilyIPv6
+	six.CIDR6, six.Probe6 = "", ""
+	z.CIDR6, z.Probe6 = "", ""
+	return []Zone{z, six}
+}
+
+// Base is the name of the zone as the matrix declares it.
+func (z Zone) Base() string { return BaseName(z.Name) }
+
+// BaseName removes what Segments added to a zone name.
+func BaseName(name string) string { return strings.TrimSuffix(name, ipv6Suffix) }
 
 // Network returns the dial network for TCP probes toward this zone.
 func (z Zone) Network() string {
@@ -179,6 +208,9 @@ func (m *Matrix) Validate() error {
 		if strings.ContainsFunc(z.Name, func(r rune) bool { return !unicode.IsPrint(r) }) {
 			return fmt.Errorf("zone %d, le nom %q contient un caractère de contrôle", i, z.Name)
 		}
+		if strings.HasSuffix(z.Name, ipv6Suffix) {
+			return fmt.Errorf("zone %q, la fin %s est réservée. Déclarer cidr6 et probe6 dans la zone", z.Name, ipv6Suffix)
+		}
 		if known[z.Name] {
 			return fmt.Errorf("zone %q déclarée deux fois", z.Name)
 		}
@@ -193,23 +225,16 @@ func (m *Matrix) Validate() error {
 				z.Name, FamilyIPv4, FamilyIPv6, z.Family)
 		}
 
-		ip, network, err := net.ParseCIDR(z.CIDR)
-		if err != nil {
-			return fmt.Errorf("zone %q, cidr invalide %q", z.Name, z.CIDR)
+		if (z.CIDR6 == "") != (z.Probe6 == "") {
+			return fmt.Errorf("zone %q, cidr6 et probe6 vont ensemble", z.Name)
 		}
-		if isIPv4(ip) != (z.Family == FamilyIPv4) {
-			return fmt.Errorf("zone %q, le cidr %s ne correspond pas à la famille %s", z.Name, z.CIDR, z.Family)
+		if z.CIDR6 != "" && z.Family != FamilyIPv4 {
+			return fmt.Errorf("zone %q, déjà en IPv6. cidr6 et probe6 complètent une zone IPv4", z.Name)
 		}
-
-		probe := net.ParseIP(z.Probe)
-		if probe == nil {
-			return fmt.Errorf("zone %q, probe doit être une adresse IP seule, %q reçu", z.Name, z.Probe)
-		}
-		if isIPv4(probe) != (z.Family == FamilyIPv4) {
-			return fmt.Errorf("zone %q, l'adresse probe %s ne correspond pas à la famille %s", z.Name, z.Probe, z.Family)
-		}
-		if !network.Contains(probe) {
-			return fmt.Errorf("zone %q, l'adresse probe %s est hors de %s", z.Name, z.Probe, z.CIDR)
+		for _, side := range z.Segments() {
+			if err := side.validateAddresses(); err != nil {
+				return err
+			}
 		}
 	}
 
@@ -266,6 +291,27 @@ func (m *Matrix) Validate() error {
 	return nil
 }
 
+func (z Zone) validateAddresses() error {
+	ip, network, err := net.ParseCIDR(z.CIDR)
+	if err != nil {
+		return fmt.Errorf("zone %q, cidr invalide %q", z.Name, z.CIDR)
+	}
+	if isIPv4(ip) != (z.Family == FamilyIPv4) {
+		return fmt.Errorf("zone %q, le cidr %s ne correspond pas à la famille %s", z.Name, z.CIDR, z.Family)
+	}
+	probe := net.ParseIP(z.Probe)
+	if probe == nil {
+		return fmt.Errorf("zone %q, probe doit être une adresse IP seule, %q reçu", z.Name, z.Probe)
+	}
+	if isIPv4(probe) != (z.Family == FamilyIPv4) {
+		return fmt.Errorf("zone %q, l'adresse probe %s ne correspond pas à la famille %s", z.Name, z.Probe, z.Family)
+	}
+	if !network.Contains(probe) {
+		return fmt.Errorf("zone %q, l'adresse probe %s est hors de %s", z.Name, z.Probe, z.CIDR)
+	}
+	return nil
+}
+
 // maxAttested keeps an attestation to a sentence.
 const maxAttested = 200
 
@@ -299,6 +345,18 @@ func (m *Matrix) Zone(name string) (Zone, bool) {
 		}
 	}
 	return Zone{}, false
+}
+
+// Targets lists what is measured from a zone, one entry per zone and family.
+// to restricts it to one zone, empty means all of them.
+func (m *Matrix) Targets(from, to string) []Zone {
+	var out []Zone
+	for _, z := range m.Zones {
+		if z.Name != from && (to == "" || z.Name == to) {
+			out = append(out, z.Segments()...)
+		}
+	}
+	return out
 }
 
 // Case is one concrete check to execute.
@@ -340,10 +398,11 @@ func (m *Matrix) Cases(from string) ([]Case, error) {
 	}
 	// Counted before expanding: past the ceiling, the expansion itself is
 	// what would exhaust memory.
-	total := (len(m.Zones) - 1) * len(sweep)
+	targets := m.Targets(from, "")
+	total := len(targets) * len(sweep)
 	for _, f := range m.Flows {
 		if f.From == from {
-			total += max(1, len(f.Ports))
+			total += 2 * max(1, len(f.Ports))
 		}
 	}
 	if total > pool.MaxChecks {
@@ -359,31 +418,35 @@ func (m *Matrix) Cases(from string) ([]Case, error) {
 			continue
 		}
 		dst, _ := m.Zone(f.To)
+		sides := dst.Segments()
 		if f.Proto == ProtoICMP {
 			k := flowKey(f.From, f.To, ProtoICMP, 0)
 			covered[k] = true
 			cases = append(cases, Case{
-				Key: k, From: src, To: dst, Proto: ProtoICMP,
+				Key: k, From: src, To: sides[0], Proto: ProtoICMP,
 				Expected: f.Action, Declared: true,
 				Comment: f.Comment, References: f.References,
 			})
 			continue
 		}
-		for _, p := range f.Ports {
-			k := flowKey(f.From, f.To, f.Proto, p)
-			covered[k] = true
-			cases = append(cases, Case{
-				Key: k, From: src, To: dst, Proto: f.Proto, Port: p,
-				Expected: f.Action, Declared: true,
-				Comment: f.Comment, References: f.References,
-			})
+		if f.Proto != ProtoTCP {
+			sides = sides[:1] // not measured on any family, once is enough
+		}
+		// A declared flow states an intent, whatever the family it uses.
+		for _, side := range sides {
+			for _, p := range f.Ports {
+				k := flowKey(f.From, side.Name, f.Proto, p)
+				covered[k] = true
+				cases = append(cases, Case{
+					Key: k, From: src, To: side, Proto: f.Proto, Port: p,
+					Expected: f.Action, Declared: true,
+					Comment: f.Comment, References: f.References,
+				})
+			}
 		}
 	}
 
-	for _, dst := range m.Zones {
-		if dst.Name == from {
-			continue
-		}
+	for _, dst := range targets {
 		for _, p := range sweep {
 			k := flowKey(from, dst.Name, ProtoTCP, p)
 			if covered[k] {

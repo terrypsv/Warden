@@ -64,6 +64,9 @@ type frontier struct {
 	// silent counts the doubts due to silence alone, shown as one line.
 	silent int
 	reason string
+	// stranded counts the probes that never left, for want of a route.
+	stranded int
+	route    string
 }
 
 func (f frontier) barrier() console.Barrier {
@@ -129,6 +132,11 @@ func frontiers(report *finding.Report, from string) []frontier {
 		if f.Status == finding.StatusReview && strings.HasPrefix(f.Observed, string(probe.OutcomeFiltered)) {
 			b.silent++
 			b.reason = liveness(f)
+			continue
+		}
+		if _, detail, ok := strings.Cut(f.Observed, "("+probe.NoRoute); ok {
+			b.stranded++
+			b.route = probe.NoRoute + strings.TrimSuffix(detail, ")")
 			continue
 		}
 		b.gaps = append(b.gaps, c)
@@ -212,6 +220,9 @@ func (a *app) showVerify(report *finding.Report, from string, listenerRequested 
 		fmt.Fprintf(a.out, "\n%s   %s\n", s.Bold(s.Border(from, b.barrier(), b.zone)),
 			s.Dim(summary))
 		s.Table(a.out, "  ", a.gapRows(b.gaps))
+		if b.stranded > 0 {
+			fmt.Fprintf(a.out, "  %s, %s\n", s.Doubt(console.Count(b.stranded, "passage non mesuré", "passages non mesurés")), b.route)
+		}
 		if b.silent > 0 {
 			fmt.Fprintf(a.out, "  %s, %s\n", s.Doubt(console.Count(b.silent, "passage silencieux", "passages silencieux")), b.reason)
 		}

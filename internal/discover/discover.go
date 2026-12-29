@@ -14,6 +14,7 @@ package discover
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -61,6 +62,8 @@ type Options struct {
 
 // Service is one port that answered.
 type Service struct {
+	// Zone names the segment that answered, family included when the zone
+	// has two.
 	Zone string
 	Addr string
 	Port int
@@ -162,7 +165,7 @@ func (r *Runner) Run(ctx context.Context) ([]Service, error) {
 		if res.Outcome != probe.OutcomeOpen {
 			continue
 		}
-		key := fmt.Sprintf("%s->%s:tcp/%d", r.Options.From, j.zone.Name, j.port)
+		key := fmt.Sprintf("%s->%s:tcp/%d", r.Options.From, j.zone.Base(), j.port)
 		action, isDeclared := declared[key]
 		found = append(found, Service{
 			Zone:              j.zone.Name,
@@ -207,15 +210,8 @@ func (r *Runner) targets() ([]matrix.Zone, error) {
 		if z.Name == r.Options.From {
 			return nil, fmt.Errorf("la zone source et la zone cible sont la même, %q", z.Name)
 		}
-		return []matrix.Zone{z}, nil
 	}
-	var out []matrix.Zone
-	for _, z := range r.Matrix.Zones {
-		if z.Name == r.Options.From {
-			continue
-		}
-		out = append(out, z)
-	}
+	out := r.Matrix.Targets(r.Options.From, r.Options.To)
 	if len(out) == 0 {
 		return nil, fmt.Errorf("aucune zone cible en dehors de %q", r.Options.From)
 	}
@@ -303,10 +299,14 @@ func YAMLSuggestion(services []Service, from string) string {
 	byZone := make(map[string][]int)
 	var order []string
 	for _, s := range undeclared {
-		if _, seen := byZone[s.Zone]; !seen {
-			order = append(order, s.Zone)
+		// A flow covers both families of a zone, it is written once.
+		zone := matrix.BaseName(s.Zone)
+		if _, seen := byZone[zone]; !seen {
+			order = append(order, zone)
 		}
-		byZone[s.Zone] = append(byZone[s.Zone], s.Port)
+		if !slices.Contains(byZone[zone], s.Port) {
+			byZone[zone] = append(byZone[zone], s.Port)
+		}
 	}
 	sort.Strings(order)
 

@@ -29,6 +29,9 @@ zones:
     cidr: 10.10.20.0/24
     probe: 10.10.20.50
     note: cibles web vulnérables, conteneur Docker
+    # Pour mesurer aussi le côté IPv6 de la zone :
+    # cidr6: fd00:10:20::/64
+    # probe6: fd00:10:20::50
 
   - name: red
     cidr: 10.10.30.0/24

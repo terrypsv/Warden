@@ -23,7 +23,7 @@ func start(t *testing.T, cfg Config) int {
 	port := free.Addr().(*net.TCPAddr).Port
 	_ = free.Close()
 
-	cfg.Addr, cfg.Ports, cfg.Version = "127.0.0.1", []int{port}, "test"
+	cfg.Addrs, cfg.Ports, cfg.Version = []string{"127.0.0.1"}, []int{port}, "test"
 	ctx, cancel := context.WithCancel(context.Background())
 	ready, done := make(chan struct{}, 1), make(chan error, 1)
 	go func() {
@@ -66,11 +66,49 @@ func TestSilentPeersDoNotMuteThePort(t *testing.T) {
 	}
 }
 
+// Un seul écouteur couvre les deux familles d'une zone.
+func TestServeBindsBothFamilies(t *testing.T) {
+	free, err := net.Listen("tcp6", "[::1]:0")
+	if err != nil {
+		t.Skipf("IPv6 indisponible sur cette machine: %v", err)
+	}
+	port := free.Addr().(*net.TCPAddr).Port
+	_ = free.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	ready, done := make(chan string, 4), make(chan error, 1)
+	go func() {
+		done <- Serve(ctx, Config{Addrs: []string{"127.0.0.1", "::1"}, Ports: []int{port}, Secret: secret, Version: "test"},
+			func(format string, _ ...any) {
+				select {
+				case ready <- format:
+				default:
+				}
+			})
+	}()
+	for range 2 {
+		if line := <-ready; !strings.HasPrefix(line, "écoute sur") {
+			t.Fatalf("journal = %q", line)
+		}
+	}
+	for _, host := range []string{"127.0.0.1", "::1"} {
+		res := probe.TCPProber{Timeout: 10 * time.Second, BannerTimeout: 30 * time.Second, Secret: secret}.
+			Check(context.Background(), host, "tcp", port)
+		if !res.ListenerConfirmed {
+			t.Errorf("%s: %+v", host, res)
+		}
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Error(err)
+	}
+}
+
 func TestServeRefusesAWeakIdentity(t *testing.T) {
 	for name, cfg := range map[string]Config{
-		"secret court": {Addr: "127.0.0.1", Ports: []int{1}, Secret: "court"},
-		"rien":         {Addr: "127.0.0.1", Ports: []int{1}},
-		"nom d'hôte":   {Addr: "exemple.lan", Ports: []int{1}, Secret: secret},
+		"secret court": {Addrs: []string{"127.0.0.1"}, Ports: []int{1}, Secret: "court"},
+		"rien":         {Addrs: []string{"127.0.0.1"}, Ports: []int{1}},
+		"nom d'hôte":   {Addrs: []string{"127.0.0.1", "exemple.lan"}, Ports: []int{1}, Secret: secret},
 	} {
 		if Serve(t.Context(), cfg, nil) == nil {
 			t.Errorf("%s: accepté", name)

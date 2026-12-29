@@ -1,0 +1,11 @@
+1 fuite, 2 non jugés sur 4 passages depuis usine
+
+usine --:-- bureau/ipv6   1 fuite sur 1
+  tcp/22  :  ouvert  interdit  critique  service tiers
+
+usine --|-- bureau   aucun écart sur 1
+
+usine --?-- serveurs/ipv6   2 non jugés sur 2
+  2 passages non mesurés, aucune route vers fd00:3::1
+
+Warden dev, mesure 9f2c1a4e7b8d0356 du 2026-11-05 à 14:02

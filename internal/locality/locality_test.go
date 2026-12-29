@@ -106,6 +106,28 @@ func TestExtraAddressesOutsideZonesAreIgnored(t *testing.T) {
 	}
 }
 
+// Une zone à deux familles arrive en deux entrées de même nom.
+func TestDualStackZones(t *testing.T) {
+	zones := []Zone{
+		{Name: "red", CIDR: "10.0.1.0/24"}, {Name: "red", CIDR: "fd00:1::/64"},
+		{Name: "lan", CIDR: "10.0.2.0/24"}, {Name: "lan", CIDR: "fd00:2::/64"},
+	}
+	for name, c := range map[string]struct {
+		addrs []string
+		ok    bool
+	}{
+		"deux familles, même zone":     {[]string{"10.0.1.5", "fd00:1::5"}, true},
+		"IPv6 seul":                    {[]string{"fd00:1::5"}, true},
+		"patte IPv6 dans l'autre zone": {[]string{"10.0.1.5", "fd00:2::5"}, false},
+	} {
+		restore := withAddrs(t, c.addrs...)
+		if _, err := Check("red", zones); (err == nil) != c.ok {
+			t.Errorf("%s: err = %v", name, err)
+		}
+		restore()
+	}
+}
+
 func TestUnknownSourceZone(t *testing.T) {
 	defer withAddrs(t, "10.10.30.50")()
 	if _, err := Check("ghost", labZones); err == nil {
