@@ -212,7 +212,9 @@ func (a *app) checkLocality(m *matrix.Matrix, from string, skip bool) error {
 	}
 	zones := make([]locality.Zone, 0, len(m.Zones))
 	for _, z := range m.Zones {
-		zones = append(zones, locality.Zone{Name: z.Name, CIDR: z.CIDR})
+		for _, side := range z.Segments() {
+			zones = append(zones, locality.Zone{Name: z.Name, CIDR: side.CIDR})
+		}
 	}
 	_, err := locality.Check(from, zones)
 	return err
@@ -355,12 +357,9 @@ func (a *app) discover(ctx context.Context, args []string) (int, error) {
 		return exitRuntime, err
 	}
 
-	swept, targets := len(ports), len(m.Zones)-1
+	swept, targets := len(ports), len(m.Targets(*from, *to))
 	if swept == 0 {
 		swept = len(discover.DefaultPorts)
-	}
-	if *to != "" {
-		targets = 1
 	}
 	progress := console.StartProgress(a.errOut, swept*targets, "ports")
 	runner := &discover.Runner{
@@ -497,7 +496,7 @@ func (a *app) verify(ctx context.Context, args []string) (int, error) {
 
 func (a *app) listen(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("listen", flag.ContinueOnError)
-	addr := fs.String("addr", "0.0.0.0", "adresse d'écoute")
+	addr := fs.String("addr", "0.0.0.0", "adresses d'écoute, 0.0.0.0,:: pour les deux familles")
 	raw := fs.String("ports", "", "ports TCP séparés par des virgules, vide pour les ports de balayage par défaut")
 	proof := addProofFlags(fs)
 	duration := fs.Duration("duration", 0, "arrêt automatique après ce délai, 0 pour rester jusqu'à Ctrl+C")
@@ -517,7 +516,8 @@ func (a *app) listen(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	cfg := listen.Config{Addr: *addr, Ports: ports, Secret: secret, Token: *proof.token, Version: version}
+	addrs := strings.Split(strings.ReplaceAll(*addr, " ", ""), ",")
+	cfg := listen.Config{Addrs: addrs, Ports: ports, Secret: secret, Token: *proof.token, Version: version}
 	if secret == "" && cfg.Token == "" {
 		if cfg.Token, err = listen.NewToken(); err != nil {
 			return err

@@ -90,6 +90,14 @@ func TestShowVerify(t *testing.T) {
 	silent.Run.Context["attested_zones"] = "serveurs"
 	golden(t, "verify-silence", func(a *app) { a.showVerify(silent, "usine", false, "") })
 
+	dual := fixedReport(
+		quiet("1", "usine->bureau:tcp/22", finding.StatusPass, "tcp/443 ouvert"),
+		flow("2", finding.StatusFail, finding.SeverityCritical, "usine->bureau/ipv6:tcp/22", "deny", "open (service tiers)"),
+		flow("3", finding.StatusError, finding.SeverityInfo, "usine->serveurs/ipv6:tcp/22", "deny", "error (aucune route vers fd00:3::1)"),
+		flow("4", finding.StatusError, finding.SeverityInfo, "usine->serveurs/ipv6:tcp/80", "deny", "error (aucune route vers fd00:3::1)"),
+	)
+	golden(t, "verify-double-pile", func(a *app) { a.showVerify(dual, "usine", false, "") })
+
 	clean := fixedReport(flow("1", finding.StatusPass, finding.SeverityInfo, "usine->bureau:tcp/22", "deny", "filtered (x)"))
 	golden(t, "verify-conforme", func(a *app) { a.showVerify(clean, "usine", false, "") })
 }

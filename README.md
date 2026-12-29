@@ -167,7 +167,7 @@ warden verify   -matrix configs/matrix.yaml -from red -out rapport.json
 | `-brief` | verify | Sortie d'une ligne, pour cron et supervision. |
 | `-color <mode>` | toutes | `auto` par défaut, `always` ou `never`. |
 | `-no-locality-check` | preflight, verify, discover | Désactive le contrôle de localité décrit plus bas. |
-| `-addr <adresse>` | listen | Adresse d'écoute, `0.0.0.0` par défaut. |
+| `-addr <adresses>` | listen | Adresses d'écoute séparées par des virgules, `0.0.0.0` par défaut. |
 | `-duration <durée>` | listen | Arrêt automatique après ce délai, 0 pour rester jusqu'à Ctrl+C. |
 
 ### Lire le résultat
@@ -260,27 +260,34 @@ faux mais crédible. Le refus sort en code 2, avec la raison.
 `-no-locality-check` force la mesure quand le contournement est voulu, et
 l'avertissement est alors écrit sur la sortie d'erreur.
 
-### IPv4 ou IPv6 par zone
+### IPv4 et IPv6
 
-Chaque zone est mesurée sur une seule famille d'adresses, choisie par la clé
-`family` (`ipv4` ou `ipv6`, `ipv4` si la clé est absente). Le CIDR et
-l'adresse `probe` de la zone doivent appartenir à cette famille, sinon la
-matrice est refusée. Les sondes partent en `tcp4` ou en `tcp6` selon la zone,
-jamais au choix du résolveur, parce qu'une cible double pile peut être filtrée
-sur une famille et ouverte sur l'autre.
+Une machine est souvent filtrée en IPv4 et oubliée en IPv6. Pour mesurer les
+deux dans la même passe, ajouter `cidr6` et `probe6` à la zone :
 
 ```yaml
 zones:
-  - name: dmz6
-    family: ipv6
-    cidr: fd00:10:20::/64
-    probe: fd00:10:20::50
+  - name: dmz
+    cidr: 10.10.20.0/24
+    probe: 10.10.20.50
+    cidr6: fd00:10:20::/64
+    probe6: fd00:10:20::50
 ```
 
-Côté zone cible, `warden listen` écoute en IPv4 avec l'adresse par défaut
-`0.0.0.0`. Pour une zone `ipv6`, lancer l'écouteur avec `-addr ::` ou avec
-l'adresse IPv6 de la machine. Tester les deux familles d'une même zone en une
-seule exécution est prévu dans la feuille de route.
+Le côté IPv6 apparaît comme une frontière à part, `dmz/ipv6`, avec ses propres
+verdicts. Un flux déclaré vaut pour les deux familles. Une preuve, écouteur ou
+signe de vie, ne vaut que pour la famille où elle a été obtenue.
+
+Côté zone cible, un seul écouteur couvre les deux familles :
+
+```bash
+warden listen -addr 0.0.0.0,:: -secret-file campagne.key -duration 10m
+```
+
+Une zone qui n'existe qu'en IPv6 se déclare avec `family: ipv6`, et son adresse
+dans `cidr` et `probe`. Les sondes partent toujours vers l'adresse écrite dans la
+matrice, jamais au choix du résolveur. Si la machine de la sonde n'a pas de route
+IPv6, les passages sont annoncés non mesurés, pas bloqués.
 
 ### Codes de sortie
 

@@ -128,10 +128,13 @@ func (p TCPProber) Check(ctx context.Context, host, proto string, port int) Resu
 	}
 	outcome := Classify(err)
 	if outcome == OutcomeFiltered && !hasRoute(host) {
-		return Result{Outcome: OutcomeError, Latency: elapsed, Detail: "aucune route vers " + host + " depuis cette machine"}
+		return Result{Outcome: OutcomeError, Latency: elapsed, Detail: NoRoute + " vers " + host}
 	}
 	return Result{Outcome: outcome, Latency: elapsed, Detail: err.Error()}
 }
+
+// NoRoute starts the detail of a probe that could not leave this machine.
+const NoRoute = "aucune route"
 
 // hasRoute tells a path cut on this machine from one cut further away: without
 // a route the probe never left, and its failure says nothing about a firewall.

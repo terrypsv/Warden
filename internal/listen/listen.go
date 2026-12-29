@@ -46,7 +46,8 @@ func NewToken() (string, error) {
 // a prober holding the same one. Without it, Token goes out in a banner that
 // identifies the listener and proves nothing.
 type Config struct {
-	Addr                   string
+	// Addrs are the addresses to bind, one family each.
+	Addrs                  []string
 	Ports                  []int
 	Secret, Token, Version string
 }
@@ -70,8 +71,8 @@ func Serve(ctx context.Context, cfg Config, logf func(string, ...any)) error {
 	if len(cfg.Ports) == 0 {
 		return fmt.Errorf("no ports requested")
 	}
-	if len(cfg.Ports) > MaxPorts {
-		return fmt.Errorf("%d ports demandés, maximum %d par écouteur", len(cfg.Ports), MaxPorts)
+	if n := len(cfg.Ports) * len(cfg.Addrs); n > MaxPorts {
+		return fmt.Errorf("%d ports à ouvrir, maximum %d par écouteur", n, MaxPorts)
 	}
 	if cfg.Secret != "" {
 		if err := probe.CheckSecret(cfg.Secret); err != nil {
@@ -81,28 +82,36 @@ func Serve(ctx context.Context, cfg Config, logf func(string, ...any)) error {
 		return err
 	}
 
-	// Binding the family explicitly keeps the logs readable: a listener on
-	// 0.0.0.0 with the generic network reports connections arriving on [::],
-	// which reads like an IPv6 measurement when it is not one.
-	network := probe.NetworkFor(cfg.Addr)
-	if network == "tcp" {
-		return fmt.Errorf("adresse d'écoute invalide, %q", cfg.Addr)
+	// Every address is checked before any port is opened.
+	if len(cfg.Addrs) == 0 {
+		return fmt.Errorf("aucune adresse d'écoute")
+	}
+	for _, addr := range cfg.Addrs {
+		if probe.NetworkFor(addr) == "tcp" {
+			return fmt.Errorf("adresse d'écoute invalide, %q", addr)
+		}
 	}
 
 	var (
 		wg        sync.WaitGroup
 		listeners []net.Listener
 	)
-	for _, p := range cfg.Ports {
-		target := net.JoinHostPort(cfg.Addr, strconv.Itoa(p))
-		ln, err := net.Listen(network, target)
-		if err != nil {
-			logf("port %d indisponible, %v", p, err)
-			continue
+	for _, addr := range cfg.Addrs {
+		// Binding the family explicitly keeps the logs readable: a listener on
+		// 0.0.0.0 with the generic network reports connections arriving on
+		// [::], which reads like an IPv6 measurement when it is not one.
+		network := probe.NetworkFor(addr)
+		for _, p := range cfg.Ports {
+			target := net.JoinHostPort(addr, strconv.Itoa(p))
+			ln, err := net.Listen(network, target)
+			if err != nil {
+				logf("%s indisponible, %v", target, err)
+				continue
+			}
+			listeners = append(listeners, ln)
+			logf("écoute sur %s", target)
+			wg.Go(func() { accept(ctx, ln, cfg, logf) })
 		}
-		listeners = append(listeners, ln)
-		logf("écoute sur %s", target)
-		wg.Go(func() { accept(ctx, ln, cfg, logf) })
 	}
 	if len(listeners) == 0 {
 		return fmt.Errorf("aucun port n'a pu être ouvert")

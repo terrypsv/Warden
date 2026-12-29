@@ -65,25 +65,32 @@ func Check(sourceZone string, zones []Zone) (Result, error) {
 		return Result{}, fmt.Errorf("lecture des adresses locales : %w", err)
 	}
 
-	nets := make(map[string]*net.IPNet, len(zones))
+	// A zone with two families comes as two entries of the same name.
+	type segment struct {
+		name    string
+		network *net.IPNet
+	}
+	segments := make([]segment, 0, len(zones))
+	known := false
 	for _, z := range zones {
 		_, network, err := net.ParseCIDR(z.CIDR)
 		if err != nil {
 			return Result{}, fmt.Errorf("zone %q, cidr invalide %q : %w", z.Name, z.CIDR, err)
 		}
-		nets[z.Name] = network
+		segments = append(segments, segment{z.Name, network})
+		known = known || z.Name == sourceZone
 	}
-	if _, ok := nets[sourceZone]; !ok {
+	if !known {
 		return Result{}, fmt.Errorf("zone source inconnue, %q", sourceZone)
 	}
 
 	present := map[string]bool{}
 	var inSource []string
 	for _, ip := range addrs {
-		for name, network := range nets {
-			if network.Contains(ip) {
-				present[name] = true
-				if name == sourceZone {
+		for _, s := range segments {
+			if s.network.Contains(ip) {
+				present[s.name] = true
+				if s.name == sourceZone {
 					inSource = append(inSource, ip.String())
 				}
 			}

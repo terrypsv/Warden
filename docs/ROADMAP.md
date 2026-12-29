@@ -20,7 +20,7 @@
 
 - [x] Famille explicite par zone, IPv4 par défaut
 - [x] Famille pinnée au dial et à l'écoute, plus de résolution ambiguë
-- [ ] Tester les deux familles d'une même zone en une exécution
+- [x] Tester les deux familles d'une même zone en une exécution (v1.8.0)
 
 ## v1.3.0 - fiable et sûr
 

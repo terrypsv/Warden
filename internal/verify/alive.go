@@ -31,7 +31,7 @@ func (r *Runner) witnessPort(z matrix.Zone) int {
 		return 0
 	}
 	for _, f := range r.Matrix.Flows {
-		if f.From != r.Options.From || f.To != z.Name || f.Proto != matrix.ProtoTCP || f.Action != matrix.ActionAllow {
+		if f.From != r.Options.From || f.To != z.Base() || f.Proto != matrix.ProtoTCP || f.Action != matrix.ActionAllow {
 			continue
 		}
 		for _, p := range f.Ports {

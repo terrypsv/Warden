@@ -1,9 +1,14 @@
 # Journal des versions
 
-## Non publié
+## 1.8.0 - 2026-12-29
 
 ### Ajouté
 
+- **IPv4 et IPv6 dans la même passe.** `cidr6` et `probe6` ajoutent un côté IPv6 à
+  une zone. Il a ses propres verdicts, `zone/ipv6`, et rien de prouvé sur une
+  famille ne compte pour l'autre. `discover` et le contrôle de localité suivent.
+- `warden listen -addr 0.0.0.0,::` écoute sur les deux familles.
+- Les passages sans route depuis la machine de la sonde tiennent en une ligne.
 - `SECURITY.md`, politique de signalement des failles, avec un canal privé sur GitHub.
 
 ### Corrigé
@@ -191,6 +196,7 @@ Cette version ferme la phase 1 de la feuille de route, un outil fiable et sûr.
 - Actions épinglées par empreinte de commit, suivies chaque mois.
 - La publication compile avec la version de Go déclarée par le module.
 
+[1.8.0](https://github.com/terrypsv/Warden/compare/v1.7.2...v1.8.0)
 [1.7.2](https://github.com/terrypsv/Warden/compare/v1.7.1...v1.7.2)
 [1.7.1](https://github.com/terrypsv/Warden/compare/v1.7.0...v1.7.1)
 [1.7.0](https://github.com/terrypsv/Warden/compare/v1.6.0...v1.7.0)

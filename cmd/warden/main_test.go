@@ -96,7 +96,7 @@ func listener(t *testing.T, secretPath string) int {
 	ctx, cancel := context.WithCancel(context.Background())
 	ready, done := make(chan struct{}, 1), make(chan error, 1)
 	go func() {
-		done <- listen.Serve(ctx, listen.Config{Addr: "127.0.0.1", Ports: []int{port}, Secret: secret, Version: version}, func(format string, _ ...any) {
+		done <- listen.Serve(ctx, listen.Config{Addrs: []string{"127.0.0.1"}, Ports: []int{port}, Secret: secret, Version: version}, func(format string, _ ...any) {
 			if strings.HasPrefix(format, "écoute sur") {
 				ready <- struct{}{}
 			}
