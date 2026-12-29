@@ -1,5 +1,15 @@
 # Journal des versions
 
+## 1.9.0 - 2026-12-29
+
+### Ajouté
+
+- Page de manuel, installée avec la commande sous Linux et macOS.
+- Une campagne de bout en bout et une description de l'architecture.
+- `scripts/banc.sh` rejoue cette campagne sur un réseau jetable, quatre zones et
+  un vrai pare-feu. La CI le lance à chaque changement.
+- Un test compare le manuel et le README aux options réelles.
+
 ## 1.8.0 - 2026-12-29
 
 ### Ajouté
@@ -196,6 +206,7 @@ Cette version ferme la phase 1 de la feuille de route, un outil fiable et sûr.
 - Actions épinglées par empreinte de commit, suivies chaque mois.
 - La publication compile avec la version de Go déclarée par le module.
 
+[1.9.0](https://github.com/terrypsv/Warden/compare/v1.8.0...v1.9.0)
 [1.8.0](https://github.com/terrypsv/Warden/compare/v1.7.2...v1.8.0)
 [1.7.2](https://github.com/terrypsv/Warden/compare/v1.7.1...v1.7.2)
 [1.7.1](https://github.com/terrypsv/Warden/compare/v1.7.0...v1.7.1)

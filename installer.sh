@@ -13,6 +13,8 @@ set -euo pipefail
 depot=https://github.com/terrypsv/Warden
 dossier=$HOME/.local/bin
 commande=$dossier/warden
+# man cherche de lui-même à côté des dossiers du PATH.
+manuel=$HOME/.local/share/man/man1/warden.1
 
 if [[ -t 1 && -z ${NO_COLOR:-} ]]; then
     CYAN=$'\033[36m' GRAS=$'\033[1m' DOUX=$'\033[2m' JAUNE=$'\033[33m' FIN=$'\033[0m'
@@ -138,6 +140,17 @@ installer_publiee() {
         echouer "L'empreinte du binaire ne correspond pas, il n'est pas installé." "Attendue $attendue" "Obtenue  $obtenue"
     fi
 
+    # La page de manuel existe depuis la 1.9.0.
+    attendue=$(grep -E '^[0-9a-f]{64} [ *]warden\.1$' "$travail/SHA256SUMS" | cut -d ' ' -f 1 || true)
+    if [[ -n $attendue ]]; then
+        telecharger "$depot/releases/download/v$version/warden.1" "$travail/warden.1" ||
+            echouer "Téléchargement impossible." "$depot/releases/download/v$version/warden.1"
+        obtenue=$(empreinte "$travail/warden.1")
+        if [[ $obtenue != "$attendue" ]]; then
+            echouer "L'empreinte du manuel ne correspond pas, rien n'est installé." "Attendue $attendue" "Obtenue  $obtenue"
+        fi
+    fi
+
     attendu="Warden $version par Terry PASSAVE"
     precision="Version publiée, empreinte vérifiée, $systeme $architecture"
     mise_a_jour="relancer ./installer.sh"
@@ -159,6 +172,7 @@ installer_dev() {
         printf 'go build -C %q -o %q ./cmd/warden || exit 2\n' "$racine" "$cache/warden-dev"
         printf 'exec %q "$@"\n' "$cache/warden-dev"
     } >"$travail/warden"
+    ln -s -- "$racine/docs/warden.1" "$travail/warden.1"
 
     attendu="Warden dev par Terry PASSAVE"
     precision="Mode développement, lié à ce clone, $(go env GOVERSION)"
@@ -175,6 +189,13 @@ mkdir -p -- "$dossier"
 # Copie à côté puis renommage, une commande en cours d'usage n'est pas abîmée.
 cp -- "$travail/warden" "$commande.nouveau"
 mv -f -- "$commande.nouveau" "$commande"
+retrait="rm ~/.local/bin/warden"
+rm -f -- "$manuel"
+if [[ -e $travail/warden.1 ]]; then
+    mkdir -p -- "$(dirname -- "$manuel")"
+    cp -P -- "$travail/warden.1" "$manuel"
+    retrait="$retrait ~/.local/share/man/man1/warden.1"
+fi
 
 ligne() { printf '    %s%-18s%s %s\n' "$CYAN" "$1" "$FIN" "$2"; }
 
@@ -190,7 +211,7 @@ ligne 'warden verify' 'mesure et compare à la matrice'
 ligne 'warden discover' 'cherche les services non déclarés'
 ligne 'warden help' 'toutes les commandes'
 printf '\n    Mise à jour   %s\n' "$mise_a_jour"
-printf '    Retrait       rm %s\n' "~/.local/bin/warden"
+printf '    Retrait       %s\n' "$retrait"
 
 hash -r
 vue=$(command -v warden || true)

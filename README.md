@@ -104,6 +104,9 @@ sha256sum warden
 warden help
 ```
 
+`man warden` donne toutes les options sous Linux et macOS. Pour débuter, suivre
+[une campagne de bout en bout](docs/CAMPAGNE.md).
+
 ## Mettre à jour
 
 Relancer l'installeur. Avec `--dev`, un `git pull` suffit. Mettre à jour la sonde
@@ -112,7 +115,7 @@ et les écouteurs ensemble.
 ## Désinstaller
 
 ```bash
-rm ~/.local/bin/warden
+rm -f ~/.local/bin/warden ~/.local/share/man/man1/warden.1
 ```
 
 ```powershell
@@ -414,19 +417,11 @@ avec soin par son administrateur. Cinq défauts trouvés, zéro faux positif :
 
 Aucun de ces défauts n'était visible sur un schéma d'architecture.
 
-## Structure
+## Documentation
 
-```
-cmd/warden          CLI
-internal/matrix     chargement et validation de la matrice, expansion en contrôles
-internal/probe      sondes réseau, bannières, classification des résultats
-internal/verify     orchestration, verdicts, preflight
-internal/discover   services joignables absents de la matrice
-internal/locality   refus de mesurer depuis une machine hors de la zone source
-internal/console    couleurs, barrières, tableaux et progression
-internal/listen     écouteurs à placer dans les zones cibles
-internal/pool       exécution bornée des sondes, plafonds communs
-internal/finding    schéma de constat commun à la suite
-configs             matrice d'exemple
-docs                schéma de constat, modèle de menace, feuille de route
-```
+- [Une campagne de bout en bout](docs/CAMPAGNE.md), le bon point de départ
+- [Manuel](docs/warden.1), toutes les commandes et options
+- [Architecture](docs/ARCHITECTURE.md), le rôle de chaque paquet
+- [Modèle de menace](docs/THREAT_MODEL.md), ce qui est prouvé et ce qui ne l'est pas
+- [Format du rapport](docs/finding-schema.md)
+- [Feuille de route](docs/ROADMAP.md)
