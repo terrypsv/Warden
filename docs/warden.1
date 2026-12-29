@@ -1,0 +1,181 @@
+.\" Copyright (c) 2026 Terry PASSAVE. Tous droits réservés.
+.TH WARDEN 1 "" "Warden" "Manuel de Warden"
+.SH NOM
+warden \- vérifie que les zones d'un réseau sont cloisonnées comme déclaré
+.SH SYNOPSIS
+.B warden
+.I commande
+.RI [ options ]
+.SH DESCRIPTION
+Warden lit une matrice de zones et de flux, sonde le réseau depuis une zone, et
+signale trois écarts : un flux autorisé qui ne passe pas, un flux interdit qui
+passe, un service joignable que personne n'a déclaré.
+.PP
+Il se lance sur une machine de la zone source. Il refuse de mesurer si la
+machine n'y est pas, ou si elle a une adresse dans plusieurs zones.
+.SH COMMANDES
+.TP
+.B validate
+Contrôle la matrice.
+.TP
+.B plan
+Liste les passages qui seront sondés, sans rien envoyer.
+.TP
+.B secret
+Crée le secret d'une campagne, partagé entre la sonde et les écouteurs. Un
+fichier existant n'est jamais remplacé.
+.TP
+.B listen
+Ouvre des écouteurs. À lancer dans chaque zone cible.
+.TP
+.B preflight
+Vérifie que les écouteurs répondent. Sort en 3 si une zone n'est pas prête.
+.TP
+.B verify
+Mesure et compare à la matrice.
+.TP
+.B discover
+Cherche les services joignables absents de la matrice.
+.TP
+.B version
+Affiche la version.
+.TP
+.B help
+Affiche l'aide courte.
+.SH OPTIONS
+.TP
+.BI \-matrix " fichier"
+La matrice, configs/matrix.yaml par défaut. Pour validate, plan, preflight,
+verify et discover.
+.TP
+.BI \-from " zone"
+La zone source, obligatoire. Pour plan, preflight, verify et discover.
+.TP
+.BI \-to " zone"
+Limite discover à une zone cible.
+.TP
+.BI \-ports " liste"
+Ports séparés par des virgules. discover accepte aussi des plages, comme
+22,8000\-8100. Vide, la liste par défaut s'applique. Pour discover et listen.
+.TP
+.BI \-out " fichier"
+Écrit le rapport JSON, lisible par son seul propriétaire sous Linux et macOS.
+Pour verify et discover. Pour secret, le fichier à créer.
+.TP
+.BI \-timeout " durée"
+Délai par sonde, 2s par défaut, 1s pour discover. Quand un écouteur est attendu,
+c'est aussi le temps qu'il a pour se prouver.
+.TP
+.BI \-parallel " n"
+Sondes simultanées, 16 par défaut pour verify, 64 pour discover, 1024 au plus.
+.TP
+.B \-listener
+Demande le mode strict à verify. Il ne s'applique qu'aux zones dont l'écouteur
+s'est prouvé.
+.TP
+.BI \-secret\-file " fichier"
+Le secret de campagne. À défaut, la variable WARDEN_SECRET. Pour listen,
+preflight, verify et discover.
+.TP
+.B \-trust\-banner
+Accepte l'ancienne bannière, qu'une machine de la zone peut imiter. Pour
+preflight et verify.
+.TP
+.BI \-token " jeton"
+Jeton de l'ancienne bannière, sans preuve.
+.TP
+.B \-brief
+Une seule ligne, stable, pour cron et la supervision. Pour verify.
+.TP
+.BI \-addr " adresses"
+Adresses d'écoute de listen, 0.0.0.0 par défaut, 0.0.0.0,:: pour IPv4 et IPv6.
+.TP
+.BI \-duration " durée"
+Arrête listen tout seul après ce délai. 0 pour rester jusqu'à Ctrl+C.
+.TP
+.B \-no\-locality\-check
+Mesure même si la machine est mal placée. Le rapport le mentionne et ne fait pas
+foi.
+.TP
+.BI \-color " mode"
+auto, always ou never.
+.SH MATRICE
+.nf
+version: 1
+default: deny
+sweep_ports: [22, 445, 3389]
+zones:
+  \- name: bureau
+    cidr: 10.0.1.0/24
+    probe: 10.0.1.10
+    cidr6: fd00:1::/64
+    probe6: fd00:1::10
+    witness: 443
+flows:
+  \- from: usine
+    to: bureau
+    proto: tcp
+    ports: [443]
+    action: allow
+.fi
+.PP
+.B witness
+est un port qui doit répondre, il prouve que la cible est allumée.
+.B attested
+remplace cette preuve par une phrase de l'opérateur, pour une zone sans aucun
+port joignable.
+.B family
+vaut ipv6 pour une zone qui n'existe qu'en IPv6.
+.SH "CODES DE SORTIE"
+.TP
+.B 0
+Conforme. Des doutes peuvent rester, ils ne changent pas le code.
+.TP
+.B 1
+Erreur d'usage.
+.TP
+.B 2
+Erreur d'exécution, ou aucune sonde n'a abouti.
+.TP
+.B 3
+Écarts trouvés, ou zone non prête pour preflight.
+.TP
+.B 130
+Mesure interrompue, aucun verdict rendu.
+.SH ENVIRONNEMENT
+.TP
+.B WARDEN_SECRET
+Le secret de campagne, si \-secret\-file est absent.
+.TP
+.B NO_COLOR
+Coupe la couleur.
+.TP
+.B COLUMNS
+Largeur du terminal, 80 par défaut.
+.SH EXEMPLES
+Une mesure simple :
+.PP
+.nf
+warden verify \-matrix zones.yaml \-from usine \-out rapport.json
+.fi
+.PP
+Une mesure stricte :
+.PP
+.nf
+warden secret \-out campagne.key
+warden listen \-secret\-file campagne.key \-duration 10m
+warden preflight \-matrix zones.yaml \-from usine \-secret\-file campagne.key
+warden verify \-matrix zones.yaml \-from usine \-listener \-secret\-file campagne.key
+.fi
+.SH LIMITES
+UDP et ICMP sont acceptés dans la matrice mais non jugés : vu de la sonde, le
+silence peut vouloir dire bloqué ou sans service.
+.PP
+Sans écouteur prouvé, un RST reste un doute : il peut venir du pare\-feu ou d'un
+port fermé.
+.PP
+Une exécution mesure depuis une seule zone source.
+.SH AUTEUR
+Terry PASSAVE. Logiciel propriétaire, tous droits réservés.
+.SH "VOIR AUSSI"
+https://github.com/terrypsv/Warden

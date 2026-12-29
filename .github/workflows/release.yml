@@ -122,7 +122,7 @@ jobs:
 
       - name: sommes de contrôle
         run: |
-          cp installer.sh installer.ps1 dist/
+          cp installer.sh installer.ps1 docs/warden.1 dist/
           cp warden.cdx.json "dist/warden_${version}.cdx.json"
           cd dist
           sha256sum -- * > ../SHA256SUMS

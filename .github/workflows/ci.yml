@@ -74,6 +74,30 @@ jobs:
           go test ./internal/probe    -run '^$' -fuzz '^FuzzProve$'         -fuzztime 20s
           go test ./cmd/warden        -run '^$' -fuzz '^FuzzParsePorts$'    -fuzztime 20s
 
+  # Une campagne complète contre un vrai pare-feu, celle de docs/CAMPAGNE.md.
+  banc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: page de manuel
+        run: |
+          erreurs="$(LC_ALL=C.UTF-8 MANWIDTH=80 man --warnings -E UTF-8 -l docs/warden.1 2>&1 >/dev/null)"
+          if [ -n "$erreurs" ]; then echo "$erreurs"; exit 1; fi
+
+      - name: quatre zones et un pare-feu
+        run: |
+          CGO_ENABLED=0 go build -o "$RUNNER_TEMP/warden" ./cmd/warden
+          command -v nft || sudo apt-get install -y -q nftables
+          sudo bash scripts/banc.sh "$RUNNER_TEMP/warden"
+
   # Les six binaires publiés, compilés comme la publication les compile. Les
   # tests natifs de ces plateformes sont dans tests.yml.
   build:
@@ -119,7 +143,7 @@ jobs:
         run: |
           test -x installer.sh
           bash -n installer.sh
-          if command -v shellcheck; then shellcheck installer.sh scripts/notes.sh; fi
+          if command -v shellcheck; then shellcheck installer.sh scripts/*.sh; fi
           ./installer.sh --help
           if ./installer.sh --inconnue; then echo 'option inconnue acceptée'; exit 1; fi
           if sudo bash ./installer.sh; then echo 'sudo accepté'; exit 1; fi
@@ -131,6 +155,7 @@ jobs:
           "$HOME/.local/bin/warden" --version
           ./installer.sh --dev
           test "$("$HOME/.local/bin/warden" --version)" = "Warden dev par Terry PASSAVE"
+          test -e "$HOME/.local/share/man/man1/warden.1"
           cd /tmp && "$HOME/.local/bin/warden" validate -matrix "$GITHUB_WORKSPACE/configs/matrix.example.yaml"
 
   # Les machines Windows de GitHub tournent en administrateur, ce que le script
